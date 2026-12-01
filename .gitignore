@@ -1,6 +1,8 @@
 # Tauri / Rust build artifacts
 target
 src-tauri/gen
+native/target
+native/.nsh
 
 # Logs
 logs
@@ -9,12 +11,18 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
-lerna-debug.log*
+
+# NSH dev host / scaffold artifacts
+.nsh/out
+.nsh/dev
 
 node_modules
 dist
 dist-ssr
 *.local
+
+# Session temp (screenshots, probes)
+.dsh-tmp/
 
 # Editor directories and files
 .vscode/*

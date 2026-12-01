@@ -1,0 +1,23 @@
+[package]
+name = "research-toolset-shell"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "科研工具集 ResearchToolset —— Native Shell (NSH) 重构壳：Direct2D 原生渲染，无 WebView"
+
+# 独立 workspace，不与 core/src-tauri 联动
+[workspace]
+
+[lib]
+name = "research_toolset_shell"
+
+[dependencies]
+nsh-core = "0.7.2"
+nsh-base = "0.7.2"
+env_logger = "0.11"
+chrono = "0.4"
+rusqlite = { version = "0.37", features = ["bundled"] }
+research-toolset-core = { path = "../core" }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+nsh-platform-windows = { version = "0.7.2", default-features = false, features = ["shader", "editor", "emoji-picker", "highlight", "math", "plot", "rich-editor", "term", "websocket", "updater", "svg", "net"] }
