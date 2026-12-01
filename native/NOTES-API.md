@@ -1,0 +1,120 @@
+# NSH 壳开发速查（并行写页面者必读）
+
+框架 = Native Shell (longbridge/nsh) v0.7.2，纯 Rust 模式（无 QuickJS/WebView，Windows 后端 Direct2D）。
+本文所有条目均在本机实测/源码核实。共享 crate 源码（可全文读，最权威）：
+
+- `C:\Users\likang\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\nsh-core-0.7.2\src\`
+- `C:\Users\likang\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\nsh-base-0.7.2\src\`
+- 文档（Markdown 直接抓）：`https://nsh.dev/elements/dialog.md`、`input.md`、`data-table.md`、`select.md`、`date-picker.md`、`docs/reactivity.md` 等（任意 URL 加 `.md` 即纯文本）。
+
+## 响应式（组件只运行一次，靠信号更新）
+
+```rust
+use nsh_core::prelude::*;           // signal/computed/effect/dynamic/each/when/view/text/…
+let s = signal(0_u64);              // Signal<T: PartialEq+ 'static>，Copy
+s.get(); s.set(v); s.update(|v| …); // 读（渲染期读=订阅）/写
+let c = computed(move || { /* 读信号并算值 */ });  // Memo<T>，c.get() 惰性重算
+effect(move || { … });              // 订阅副作用
+cleanup(move || { … });             // 组件销毁钩子
+batch/untracked/provide_context/use_context
+```
+
+- `#[component] pub fn Page() -> impl IntoElement`：宏生成 snake_case 构造器 `page()`（`Page` 本身成为结构体）。页面桩已按此约定，不要改函数名。
+- 控制流：`dynamic(move || …)`（闭包重跑），`each(items, key_fn, render_fn)`，`when(cond, …)`；`.child(Option<impl IntoElement>)`、`.child(iter.map(..))` 都行。
+- 转 AnyElement：`elem.into_element()`（不是 into_any_element！）。
+
+## 元素与样式
+
+构造器：`view() text() image(src) scroll() overlay()`；nsh_base：`input() button() dialog() alert_dialog() theme() select() nav_stack() nav_page()`（`input` 从 nsh_base use，prelude 只有 `Input` 类型）。
+
+常用样式方法（`w/h/min_w/min_h/max_w/max_h/p/px/py/pt/pb/pl/pr/m/mx/my/…/gap/gap_x/gap_y/top/left/…` 收 `px(8.0)`/`percentage(100.0)`；另有 Tailwind 刻度后缀 `p_4 px_5 py_2 gap_2 gap_4 mx_2 mt_1 rounded`…）：
+
+```rust
+view().flex_row().items_center().justify_between().gap_2()
+    .flex_1().min_w(px(0.0))                       // 可收缩链上必加 min_w(px(0.0)) 防撑爆
+    .bg(move || theme().card).text_color(move || theme().foreground)
+    .border(px(1.0)).border_color(move || theme().border)   // 四边；单边 border_t/r/b/l
+    .rounded(move || theme().radius)
+    .overflow_hidden()
+    .hover(|s| s.bg(move || theme().accent))       // 交互态
+    .active(|s| s.opacity(0.85))
+    .on_press(move || …)                           // 点击
+    .child(…)
+text(impl Into<SharedString>)  // 值或 move||String 皆可（响应式）
+    .text_size(px(14.0)).font_weight(FontWeight::SEMIBOLD).text_color(…)
+    .flex_1()  // Text 也可参与布局
+```
+
+theme token（浅/深自适应，appearance 跟随系统）：`background foreground card card_foreground popover popover_foreground primary primary_foreground secondary secondary_foreground muted muted_foreground accent accent_foreground destructive border input ring chart_1..chart_5 sidebar sidebar_foreground sidebar_primary sidebar_primary_foreground sidebar_accent sidebar_accent_foreground sidebar_border radius font_sans font_mono`。
+
+## 数据协议（本壳约定，见 native/src/state.rs）
+
+```rust
+use crate::state;
+// 只读查询（渲染期用 computed 包住，内部 state::touch() 订阅版本）:
+let rows = computed(move || {
+    state::touch();                       // 订阅「数据已变」
+    state::db().with(|c| research_toolset_core::services::project::list_projects(c))
+});
+// 写操作 handler 里:
+match core_write_fn(...) { Ok(_) => { state::refresh(); state::report_error_ok… } Err(e) => state::report_error(e) }
+// 报错横幅: state::report_error(msg)；写成功后 state::refresh()（全体 computed 失效重查）
+// 跳转: state::goto(state::PageId::Fund)；当前页: state::ctx().page
+```
+
+core 直调（无 IPC）：`research_toolset_core::{db, models, logging, attachments, excel, services::{project,budget,budget_plan,expense,gantt,home,indirect_cost,outcome,document,activity,tree_list}}`。全部同步函数，收 `&Connection`/`&mut Connection`，返回 `Result<_, DbError>`（`.map_err(|e| e.to_string())`）。
+
+## 文件/对话框（桌面端）
+
+`nsh_core::file_dialog`：`pick_paths(OpenDialog::files()/.folders()/files_and_folders().multiple(bool).filter(FileFilter::new(名,[扩展])) .button_label(..))`、`pick_save_path(SaveDialog..)`，返回 future → 在 `spawn(async move { … })` 里 await；取消= `Ok(None)`。打开/定位/回收站：`open_path(p)` `reveal_path(p)` `move_to_trash(p)`（同 future）。
+
+## 弹窗/表单要点
+
+- `nsh_base::dialog()` = Modal 元素：读 `nsh-base/src/navigation.rs` + `popup.rs` 与 https://nsh.dev/elements/dialog.md 确认 `.open(signal)/.on_close/children` 用法；内容用 `view()` 手排。
+- `input()`：读 https://nsh.dev/elements/input.md + `nsh-core/src/element/host.rs` 的 `pub struct Input`（value/placeholder/on_change/on_submit/keyboard_type 等）。表单弹窗的受控值用 `Signal<String>`。
+- 确认删除用 `alert_dialog()`（原生弹窗）。
+
+## 实测补充（agents 验证过的）
+
+- 运行时切主题：`nsh_core::prelude::set_color_scheme(Appearance::System|Light|Dark)`（无内置持久化，应用自存；settings 页存 database/nsh_theme.txt）。
+- `nsh_base::select()`：`SelectItem::new(value,title)` + `.value(Signal<Option<SharedString>>)`.on_change(move |&opt|)` + `.items(reactive Vec<SelectItem>)` + `.trigger(自绘 view)`。
+- `alert_dialog().title().description().action/destructive/cancel(...).show()` → future，`spawn(async)` 内 await 得 `Ok(AlertDialogResult{action,..})`。
+- `pick_paths(OpenDialog::files().multiple(true).title().filter(FileFilter::new("Excel",["xlsx"])).button_label())` → `Result<Option<Vec<PathBuf>>,String>`；FileFilter/OpenDialog 从 `nsh_core::file_dialog` 单独 use。
+- Text 无 max_lines（手动截断）；host_element! 让 input()/scroll() 同为 Styled+Parent（可 .w().child()）；返回 `impl IntoElement` 的 helper 不能再链样式。
+- 样式收缩：可缩列加 `.min_w(px(0.0))`；`border()` 全边框、`border_t/r/b/l` 单边。
+- `signal/computed` 要求 `T: PartialEq`；core 模型多数没有 → 页面侧建派生视图模型（struct 自带 PartialEq），树节点附 AtomicU64 发号 `id` 作 each 行键。
+- 组件 props setter 收 `impl IntoProp<T,M>`（非 IntoReactive）；`IntoProp` 要 `use nsh_core::element::IntoProp;`。
+- `each(items, key, row)`：items 必须传闭包 `move || sig.get()`（Vec<T> 无 static reactive 实装）；dynamic 闭包内先 `let c = ctl.clone()` 再喂内层 move 闭包。
+- 自绘弹窗范式（dialog 组件之外的轻量法）：`when(open, || dialog().animation(Fade).on_cancel(..).child(view().absolute().inset(px(0.0)).bg(rgba(0x00000066)).on_press(关闭)).child(卡片 .m(auto())))`。多行输入 `.multiline(true)`。
+- 进度条：`Progress` 组件零皮（track/indicator 仍需自绘）——手画更省事：muted 轨道 + `.w(move||percentage(p))` primary 指示。
+- `select()` 完整可用：`select().items(Vec<SelectItem>).value(|| opt).on_change(|v:&Option<SharedString>|).trigger(自绘).popup_class("max-h-80 rounded-lg border border-border bg-popover p-1 shadow-md").render_item(|e|…)`（Tailwind 类串在 Rust 侧同样生效）。
+- 陷阱集：core models 无 PartialEq → 行数据不进 computed，改 `dynamic` 整块重绘（内触 `touch()`）；`.value(|| …get().as_str())` 触发 E0716 → 先 `let s: SharedString = sig.get().into()`；`Signal<Vec<_>>.update` match 两臂同型；Fn 闭包里把捕获变量移进 `spawn(async move)` 前先 clone（E0507）；`&String` vs `&str` 比较两侧 `.as_str()`。
+- 文件对话框：`SaveDialog::new().file_name(默认名).filter(FileFilter::new("Excel",["xlsx"]))` → `pick_save_path`；取消=Ok(None)。
+- `alert_dialog()` 是**命令式**：`spawn(async)` 里 `answer.await.is_ok_and(|r| r.action.as_deref()==Some("id"))`；Windows 平台 `.input()` 无效；`dialog()`（Modal）=「在视图即显示」，标准形 `when(move||sig.get().is_some(), move || dialog().on_cancel(关).flex_1().items_center().justify_center().child(背板 .absolute().inset(px(0.0))).child(卡片))`。
+- `when(cond,..)` cond 收 `impl IntoReactive<bool>`（Signal<Option<T>> 要写闭包 `.is_some()`）；分支闭包带 scope，可直接 `signal()`。
+- `each(items,key,row)` 要求 `T: Clone+PartialEq`——core 模型不行，页面侧定义全标量 `Row` 视图模型；行闭包收 `ReadSignal<Row>`（binding 里 `.get()` 才随数据更新，handler 用 `.get_untracked()`）。
+- `inset_0()` 不存在 → `.inset(px(0.0))`；`.truncate()`/`.number_of_lines(n)`/`.text_center()`/`.shadow_lg()`/`.disabled(closure)` 可用。
+- 右键菜单：`on_context_menu(|e| …)`，`e.page_position.{x,y}.0` 喂 overlay 的 `.left(px(..)).top(px(..))`；overlay 无 anchor=按根视图 fixed 铺满不受裁剪；点击穿透背板要 `.bg(rgba(0x00000001))` 非全透明。
+- `set_clipboard(t)` 同步生效返回可丢弃 Answer。**handler/async 里慎用 `use_context`**：组件顶层 `let ctx = state::ctx()` 存进自有结构，之后用 ctx 的信号，别在闭包深处再 state::ctx()。
+- Canvas（甘特/图表）：`canvas(move || Painter)` 闭包=绑定（读信号自动重绘）；`Painter::new()` 链式记录（fill_color/stroke_color/line_width/line_dash/begin_path/move_to/line_to/close_path/fill/stroke/fill_rect/fill_text/arc/translate…=Canvas2D 蛇形名）；token 进画布用 `color(theme().x)` 转当前外观 Hsla；`CanvasTextAlign/CanvasTextBaseline/LineCap/FillRule` 需 `use nsh_core::canvas::{..}`；`line_dash` 用完必须 `&[]` 复位；宽度靠 `.on_layout(|b| …)` 回存 Signal<f32> 且**必须 round**（防 dynamic 重建自激循环）；画布高=行高×行数时外套 dynamic 重建收敛。
+- 通用坑：`button()/input()/dialog()/alert_dialog()/theme()` 都在 `nsh_base` 不在 prelude（prelude 只有 `Input` 类型）；`Vec<AnyElement>` 只实现 IntoElements（`.child(iter)` 而非 `.collect().into_element()`）；`match` 单位值两臂写块 `{ …; }`。
+- 回调都是 `Fn`：页面状态做成 `#[derive(Clone,Copy)]` 句柄（Signal/Memo 皆 Copy）+ 方法，别攒 `Rc<dyn Fn()>`（E0507/E0382 地狱）。
+- `db().with/with_mut` 的 `Result<_,String>` 转换必须**在闭包内** `.map_err(...)`（外置 E0308）。
+- `each()` 别塞进 `dynamic` 区（整表重建抢输入焦点）；行 handler 捕获稳定 uid 而非索引；`when().otherwise()` 两支统一 `.into_element()`。
+- `font_weight` 收值不收闭包（`FontWeight(600)`）；`.placeholder_color` 收 Hsla；`AdaptiveColor::white()` 不存在 → `AdaptiveColor::rgb(0xFFFFFF,0xFFFFFF)`；列伸缩 `.flex_grow(3.0).flex_shrink(1.0).basis(px(0.0))`。
+
+## 编译验证（只准这个命令）
+
+```
+cargo check --manifest-path D:\Coding\Rust\ResearchToolset\native\Cargo.toml
+```
+
+target 目录有并发锁（别的 agent 同时在跑时输出 `Blocking waiting for file lock` 属正常，等它）。
+**只改你名下的页面文件**；共享文件（state.rs/ui.rs/lib.rs/pages/mod.rs/Cargo.toml）一律不动——helper 写在你自己文件里。
+**含中文的文件不要用 PowerShell 文本管道处理**（PS5.1 会 GBK 损坏）——用文件编辑工具。
+
+## 行为参考（真源）
+
+- 旧 React 页面 = 功能规格：`src/pages/*.tsx`（列顺序、筛选器、按钮、弹窗流程、导出格式）。
+- IPC ↔ core 映射：`src-tauri/src/lib.rs` 命令注释即参数语义（含级联删除、日志回填、Duplicate 确认重试等细节）。
+- 操作日志：写操作后 core 已内置 actionlog 回填的函数别再手写；core 没写的（如批量导入条数）参照 Tauri 壳补。

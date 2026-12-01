@@ -187,6 +187,8 @@ pub struct AppCtx {
     pub version: Signal<u64>,
     /// 最近一次错误（根组件顶部横幅展示）。
     pub error: Signal<Option<SharedString>>,
+    /// 跨页预选项目（goto_project 写入；目标页读取后应清空/忽略）。
+    pub pending_project: Signal<Option<i64>>,
 }
 
 pub fn ctx() -> AppCtx {
@@ -222,4 +224,21 @@ pub fn touch() -> u64 {
 /// 跳转到某页。
 pub fn goto(page: PageId) {
     ctx().page.set(page);
+}
+
+/// 跳转到某页并预选项目（经费/进度/支出类页面消费 `pending_project`）。
+pub fn goto_project(page: PageId, project_id: i64) {
+    let c = ctx();
+    c.pending_project.set(Some(project_id));
+    c.page.set(page);
+}
+
+/// 消费跨页预选项目（读后即清；不建订阅）。
+pub fn take_pending_project() -> Option<i64> {
+    let c = ctx();
+    let v = untracked(|| c.pending_project.get());
+    if v.is_some() {
+        c.pending_project.set(None);
+    }
+    v
 }

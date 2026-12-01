@@ -1,159 +1,97 @@
 # 科研工具集 ResearchToolset
 
-科研项目全生命周期管理桌面应用，基于 **Rust / Tauri 2 + React** 构建。覆盖课题申报、预算编制、进度管控、成果归档等核心场景。
+科研项目全生命周期管理桌面应用，基于 **Rust + Native Shell (NSH)** 构建——Direct2D 原生渲染界面，**无 WebView、无 JS 运行时**，单进程纯 Rust。覆盖课题申报、预算编制、进度管控、成果归档等核心场景。
 
 ## 功能特性
 
 | 模块 | 核心能力 |
 |------|---------|
-| **主页** | 项目经费概览卡片 + 任务进度面板，一键跳转各模块 |
-| **项目清单** | 8 列表格 CRUD、右键复制行、JSON 导入导出、级联删除（预算/支出/甘特/文档/成果）+ 附件清理 |
-| **项目经费** | 三级预算树、执行率进度条、ECharts 饼图（类别/时间分布）、预算编制数据导入、总预算科目点击查看跨年度支出明细 |
-| **项目进度** | jQueryGantt 甘特图：任务增删改、拖拽排期、里程碑、依赖关系、XLSX/JSON/CSV 导出 |
-| **项目文档** | 7 列表格、关键词/类型筛选、附件上传/查看/下载/删除、Excel 导出 |
-| **项目成果** | 9 列表格（名称/类型/状态/作者/提交/发表/期刊/备注/附件）、筛选、Excel 导出 |
-| **学术活动** | 9 列表格、关键词/类型/状态/日期筛选、附件管理、Excel 导出 |
-| **预算编制** | 三级可编辑预算树、单价×数量联动、父项递归汇总、明细/汇总/分年度比例导出 |
-| **小工具** | 间接经费二分法计算器（费率阶梯 20%/15%/13%）+ 树形列表工具（增删/批量/导入导出） |
-| **设置** | 外观主题（浅色/深色/跟随系统）、数据库查看与切换、系统维护（一键重建支出统计）、软件简介、使用帮助、操作日志（100 条上限，JSON 字段级 diff） |
+| **主页** | 项目经费概览卡片（总额/支出/执行率进度条）+ 任务进度面板，点卡片带项目直达对应模块 |
+| **项目清单** | 8 列表格 CRUD、列头排序、勾选/全选、右键菜单（复制整行/编辑）、JSON 导入导出（财务编号冲突确认覆盖）、级联删除（预算/支出/甘特/文档/成果）+ 附件清理 |
+| **项目经费** | 三级预算树（总预算/年度/10 科目）+ 执行率进度条（80%/100% 变色）、NSH Plot 环图（类别/时间分布）、科目点击看跨年度支出明细、支出表 CRUD + 凭证附件、Excel 批量导入（模板/预览/批插）、预算导出、重建支出统计 |
+| **项目进度** | 原生 Canvas 甘特：任务表+时间轴对齐绘制（周/月刻度、依赖折线、里程碑菱形、今日线、进度实心条）、任务 Modal 表单（依赖多选）、整单事务保存（临时 id 映射回填）、XLSX/JSON/CSV 导出（拖拽排期见 TODO） |
+| **项目文档** | 7 列表格、项目/关键词/类型筛选、附件上传/查看/定位/下载/替换/删除（缺失实时核验标红）、Excel 导出、批量删除 |
+| **项目成果** | 9 列表格（名称/类型/状态/作者/提交/发表/期刊/备注/附件）、筛选 + 日期范围、附件管理、Excel 导出 |
+| **学术活动** | 9 列表格、关键词/类型/状态/日期范围筛选（默认数据边界，空库兜底 2020-01-01~今天）、附件按类型目录归档、Excel 导出 |
+| **预算编制** | 三级可编辑树（计划→10 标准类别→条目）行内编辑、单价×数量实时联动、父级递归汇总（金额只在装配时现算，杜绝三处数字打架）、整表单事务保存、明细/汇总/分年度导出（1~10 年比例/平均、元/万元） |
+| **小工具** | 间接经费二分法计算器（费率阶梯 20%/15%/13%，含阶梯核算校验行）+ 树形列表工具（增同级/子级/批量子级/行内改名/折叠/导入 JSON/导出 xlsx·csv·json） |
+| **设置** | 外观三态（浅色/深色/跟随系统，运行时热切+持久化）、数据库查看/切换/恢复默认（自动补表迁移）、一键重建支出统计、软件简介、使用帮助、操作日志（facets 筛选 + 100 条上限 JSON 字段级 diff）、日志清理（180 天） |
 
 ## 技术栈
 
-### 前端
-
-- **React 19** + **TypeScript 5.8** - 组件化 UI 开发
-- **Vite 7** - 构建工具
-- **Tauri 2 API** - 与 Rust 后端 IPC 通信
-- Tauri 官方插件：`opener` / `dialog` / `fs` / `shell`
-
-### 后端（Rust）
-
-- **Tauri 2** - 桌面应用框架
-- **rusqlite 0.37** - SQLite 数据库（bundled 编译，无需系统依赖）
-- **serde / serde_json** - 数据序列化
-- **chrono** - 日期时间处理
-- **calamine 0.36** - Excel 读取
-- **rust_xlsxwriter 0.97** - Excel 写入
-- **thiserror 2** - 错误处理
-
-### 核心库架构
-
-数据层与业务逻辑完全解耦，封装在独立 crate `research-toolset-core` 中（UI 无关），可被 Tauri 壳与独立测试复用。
+- **Native Shell (longbridge/nsh) 0.7.2** — 全平台原生 UI 框架；Windows 后端 Direct2D + DirectWrite，界面即 Rust 组件（signal/computed 细粒度响应），无 WebView
+- **nsh-core / nsh-base** — 布局（Taffy）、Plot 图表、dialog/select/alert_dialog、文件对话框等无皮基础件
+- **rusqlite 0.37**（bundled）/ **calamine 0.36** / **rust_xlsxwriter 0.97** / **chrono** / **thiserror 2** — 数据层（均在 core）
+- 业务逻辑独立 crate `research-toolset-core`（UI 无关），壳直连调用，**无 IPC**
 
 ## 项目结构
 
 ```
 ResearchToolset/
-├── core/                          # 核心库（UI 无关）
-│   ├── src/
-│   │   ├── db/                    # 数据库：schema / migration / 初始化
-│   │   ├── excel/                 # Excel 导入导出
-│   │   ├── services/              # 业务服务层（12 个子模块）
-│   │   │   ├── activity.rs        # 学术活动
-│   │   │   ├── budget.rs          # 项目预算
-│   │   │   ├── budget_plan.rs     # 预算编制
-│   │   │   ├── document.rs        # 项目文档
-│   │   │   ├── expense.rs         # 支出管理
-│   │   │   ├── gantt.rs           # 甘特图/进度
-│   │   │   ├── home.rs            # 主页聚合
-│   │   │   ├── indirect_cost.rs   # 间接经费计算
-│   │   │   ├── outcome.rs         # 项目成果
-│   │   │   ├── project.rs         # 项目清单
-│   │   │   └── tree_list.rs       # 树形列表
-│   │   ├── attachments.rs         # 附件管理
-│   │   ├── logging.rs             # 操作日志
-│   │   ├── models.rs              # 数据模型
-│   │   └── lib.rs
-│   ├── examples/                  # 独立示例（迁移校验、数据导出）
-│   └── Cargo.toml
-├── src/                           # 前端 React 代码
-│   ├── components/                # 可复用组件（对话框/图表等）
-│   ├── pages/                     # 10 个页面组件
-│   ├── data/                      # 导航/分类/事件配置
-│   ├── styles/
-│   ├── App.tsx
-│   └── main.tsx
-├── src-tauri/                     # Tauri 应用壳
-│   ├── src/                       # lib.rs / main.rs
-│   ├── icons/                     # 应用图标（全尺寸）
-│   ├── capabilities/
-│   ├── build.rs
-│   ├── tauri.conf.json
-│   └── Cargo.toml
-├── public/                        # 静态资源
-│   ├── gantt/                     # jQueryGantt 库文件
-│   └── icons/                     # 导航 SVG 图标
-├── database/                      # 开发环境数据库
-├── tests/                         # 集成测试
-│   ├── fixtures/                  # 测试用数据库文件
-│   └── golden/                    # 基准测试数据
-├── package.json                   # 前端脚本/依赖
+├── core/                     # 核心库（UI 无关；SQLite + 12 业务服务 + Excel + 附件 + 日志）
+│   ├── src/db|excel|services/ …
+│   └── examples/             # 迁移校验、数据导出示例
+├── native/                   # NSH 壳（本项目 UI）
+│   ├── nsh.json              # NSH 工程清单（root=App，纯 Rust 模板）
+│   ├── NOTES-API.md          # NSH Rust API 速查/陷阱集（并行开发沉淀）
+│   └── src/
+│       ├── main.rs           # 入口（run_app，1320×860）
+│       ├── lib.rs            # 根组件：侧栏导航 + 页面装配 + 错误横幅 + 启动主题/起始页钩子
+│       ├── state.rs          # DbState 单例（便携/源码双路径+last_db.txt）+ AppCtx 信号协议
+│       ├── ui.rs             # 共享积木（卡片/页头/按钮/徽章/表单行/空状态）
+│       └── pages/            # 10 页（home/projects/fund/progress/documents/outcomes/activity/budgeting/tools/settings）
+├── database/                 # 开发环境数据库（迁移自动执行；nsh_theme.txt 持久化外观）
+├── tests/                    # core 集成测试基准（fixtures/*.db、golden/schema.sql）
 └── README.md
 ```
 
+历史：`main` 分支为 Tauri 2 + React 版；本分支（`refactor/native-shell`）为原生重构版，`src/`、`src-tauri/`、`public/`、前端工程文件已随重构移除。
+
 ## 环境要求
 
-- **Node.js** >= 18
-- **Rust** >= 1.75（stable 工具链）
-- **系统依赖**（Windows / macOS / Linux）参见 [Tauri 2 前置要求](https://tauri.app/v1/guides/getting-started/prerequisites)
+- Rust ≥ 1.85（edition 2024；实测 1.100.1）
+- Windows：Windows 10 1809+ / Windows 11，MSVC 工具链（VS Build Tools C++ 工作负载）
+- 可选：`nsh` CLI（`irm https://nsh.dev/install.ps1 | iex`），用于 `nsh run` / `nsh package`
 
 ## 快速开始
 
-### 安装依赖
-
 ```bash
-# 安装前端依赖
-npm install
+# 开发（等价 cargo run；nsh run 带日志/热重启）
+nsh run native
+
+# 直接跑
+cargo run --manifest-path native/Cargo.toml
+
+# 发布构建（二进制 + database/ 数据目录同规便携分发）
+cargo build --release --manifest-path native/Cargo.toml
+
+# NSH 打包（exe + 图标 + Inno Setup 安装器，需本机装 Inno Setup 6）
+nsh package native --target windows
 ```
 
-### 开发模式
+首编约 60 个依赖 crate（约 2–5 分钟）。冒烟钩子：环境变量 `RT_START_PAGE=home|projects|fund|…` 指定启动页。
 
-```bash
-# 启动前端 Vite + Tauri 开发窗口
-npm run tauri dev
-```
+## 数据与路径规则
 
-首次编译会下载并构建 Rust 依赖，耗时较长。启动后默认窗口大小 1200×800，前端运行在 `http://localhost:1420`。
-
-### 生产构建
-
-```bash
-# 构建可分发安装包（写入 src-tauri/target/release/bundle/）
-npm run tauri build
-```
-
-构建目标由 `tauri.conf.json` 中 `bundle.targets = "all"` 指定，生成对应平台的安装程序。
-
-### 仅前端构建 / 预览
-
-```bash
-# 构建前端产物到 dist/
-npm run build
-
-# 本地预览构建结果
-npm run preview
-```
+- 开发：源码根 `database/database.db`；发布：exe 旁 `database/database.db`（绿色便携，数据跟人走）
+- 启动恢复上次数据库（`database/last_db.txt`），设置页可切换任意路径库（自动补表+迁移）
+- 测试基准库：`tests/golden/schema.sql`、`tests/fixtures/*.db`（core 引用）
 
 ## 核心库独立使用
 
-`core/` 可脱离 Tauri 独立运行，用于脚本化处理或测试：
-
 ```bash
 cd core
-
-# 运行示例：导出项目预算
-cargo run --example dump_project2_budget
-
-# 运行核心库测试
 cargo test
+cargo run --example dump_project2_budget   # 导出示例项目预算
 ```
 
-## 数据库
+## 已知差异与 TODO（相对旧 Tauri 版）
 
-- 引擎：**SQLite 3**（rusqlite bundled，自包含编译）
-- 开发环境默认路径：`database/database.db`
-- 迁移：启动时由 `core/src/db/migrate.rs` 自动执行 schema 初始化与版本升级
-- 测试基准库：`tests/golden/schema.sql`、`tests/fixtures/*.db`
+- 甘特：无拖拽排期/行排序/折叠持久化（表+表单+画布齐全，导出走 core 通道）
+- 日期输入为文本框（NSH 暂无稳定 Rust DatePicker 用法）；附件动作为居中奖窗（非贴行浮层）
+- 经费页导出参数取默认（汇总+分年度+万元开关）；比例分配未暴露
+- 文档页「导出附件打包」未做；下载附件重名走覆盖
+- 旧便携包 `portable/ResearchToolset.exe`（Tauri 版）已移除，需要请回 `main` 分支取
 
 ## 作者
 
@@ -161,4 +99,4 @@ cargo test
 
 ## 许可证
 
-核心库 `research-toolset-core` 采用 **GPL-3.0**。
+核心库 `research-toolset-core` 采用 **GPL-3.0**（NSH 框架为 Apache-2.0，兼容链接）。

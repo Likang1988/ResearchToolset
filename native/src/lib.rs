@@ -134,13 +134,42 @@ fn db_error_page(message: SharedString) -> impl IntoElement {
         )
 }
 
+/// 启动时套用持久化主题偏好（settings 页写 database/nsh_theme.txt）。
+fn apply_saved_theme() {
+    use nsh_core::prelude::{Appearance, set_color_scheme};
+    let Some(root) = state::db().default_path().parent() else { return };
+    match std::fs::read_to_string(root.join("nsh_theme.txt")).ok().as_deref().map(str::trim) {
+        Some("light") => set_color_scheme(Appearance::Light),
+        Some("dark") => set_color_scheme(Appearance::Dark),
+        _ => {}
+    }
+}
+
+/// 冒烟/截图钩子：RT_START_PAGE 指定初始页（home|projects|fund|progress|documents|outcomes|activity|budgeting|tools|settings）。
+fn start_page() -> PageId {
+    match std::env::var("RT_START_PAGE").ok().map(|s| s.to_ascii_lowercase()).as_deref() {
+        Some("projects") => PageId::Projects,
+        Some("fund") => PageId::Fund,
+        Some("progress") => PageId::Progress,
+        Some("documents") => PageId::Documents,
+        Some("outcomes") => PageId::Outcomes,
+        Some("activity") => PageId::Activity,
+        Some("budgeting") => PageId::Budgeting,
+        Some("tools") => PageId::Tools,
+        Some("settings") => PageId::Settings,
+        _ => PageId::Home,
+    }
+}
+
 /// 根组件。
 #[component]
 pub fn App() -> impl IntoElement {
+    apply_saved_theme();
     let ctx = AppCtx {
-        page: signal(PageId::Home),
+        page: signal(start_page()),
         version: signal(0_u64),
         error: signal(None),
+        pending_project: signal(None),
     };
     provide_context(ctx.clone());
     let page = ctx.page;
