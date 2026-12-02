@@ -244,7 +244,7 @@ fn menu_button(
     on_press: impl Fn() + 'static,
 ) -> impl IntoElement {
     button()
-        .w(percentage(100.0))
+        .w_full()
         .px_3()
         .py(px(8.0))
         .rounded(px(6.0))

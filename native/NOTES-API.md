@@ -27,7 +27,7 @@ batch/untracked/provide_context/use_context
 
 构造器：`view() text() image(src) scroll() overlay()`；nsh_base：`input() button() dialog() alert_dialog() theme() select() nav_stack() nav_page()`（`input` 从 nsh_base use，prelude 只有 `Input` 类型）。
 
-常用样式方法（`w/h/min_w/min_h/max_w/max_h/p/px/py/pt/pb/pl/pr/m/mx/my/…/gap/gap_x/gap_y/top/left/…` 收 `px(8.0)`/`percentage(100.0)`；另有 Tailwind 刻度后缀 `p_4 px_5 py_2 gap_2 gap_4 mx_2 mt_1 rounded`…）：
+常用样式方法（`w/h/min_w/min_h/max_w/max_h/p/px/py/pt/pb/pl/pr/m/mx/my/…/gap/gap_x/gap_y/top/left/…` 收 `px(8.0)` 或分数 `percentage(0.5)`=50%；另有 Tailwind 刻度后缀 `p_4 px_5 py_2 gap_2 gap_4 mx_2 mt_1 rounded`…）：
 
 ```rust
 view().flex_row().items_center().justify_between().gap_2()
@@ -76,6 +76,8 @@ core 直调（无 IPC）：`research_toolset_core::{db, models, logging, attachm
 
 ## 实测补充（agents 验证过的）
 
+- ⚠️ **`percentage(x)` 是分数**：`percentage(0.5)`=50%（units.rs `value as a fraction of a whole`）。`percentage(100.0)`=10000%。进度条宽=`percentage(pct/100.0)`；整宽用 `.w_full()`。
+
 - 运行时切主题：`nsh_core::prelude::set_color_scheme(Appearance::System|Light|Dark)`（无内置持久化，应用自存；settings 页存 database/nsh_theme.txt）。
 - `nsh_base::select()`：`SelectItem::new(value,title)` + `.value(Signal<Option<SharedString>>)`.on_change(move |&opt|)` + `.items(reactive Vec<SelectItem>)` + `.trigger(自绘 view)`。
 - `alert_dialog().title().description().action/destructive/cancel(...).show()` → future，`spawn(async)` 内 await 得 `Ok(AlertDialogResult{action,..})`。
@@ -86,7 +88,7 @@ core 直调（无 IPC）：`research_toolset_core::{db, models, logging, attachm
 - 组件 props setter 收 `impl IntoProp<T,M>`（非 IntoReactive）；`IntoProp` 要 `use nsh_core::element::IntoProp;`。
 - `each(items, key, row)`：items 必须传闭包 `move || sig.get()`（Vec<T> 无 static reactive 实装）；dynamic 闭包内先 `let c = ctl.clone()` 再喂内层 move 闭包。
 - 自绘弹窗范式（dialog 组件之外的轻量法）：`when(open, || dialog().animation(Fade).on_cancel(..).child(view().absolute().inset(px(0.0)).bg(rgba(0x00000066)).on_press(关闭)).child(卡片 .m(auto())))`。多行输入 `.multiline(true)`。
-- 进度条：`Progress` 组件零皮（track/indicator 仍需自绘）——手画更省事：muted 轨道 + `.w(move||percentage(p))` primary 指示。
+- 进度条：`Progress` 组件零皮（track/indicator 仍需自绘）——手画更省事：muted 轨道 + `.w(move||percentage(分数))` primary 指示。
 - `select()` 完整可用：`select().items(Vec<SelectItem>).value(|| opt).on_change(|v:&Option<SharedString>|).trigger(自绘).popup_class("max-h-80 rounded-lg border border-border bg-popover p-1 shadow-md").render_item(|e|…)`（Tailwind 类串在 Rust 侧同样生效）。
 - 陷阱集：core models 无 PartialEq → 行数据不进 computed，改 `dynamic` 整块重绘（内触 `touch()`）；`.value(|| …get().as_str())` 触发 E0716 → 先 `let s: SharedString = sig.get().into()`；`Signal<Vec<_>>.update` match 两臂同型；Fn 闭包里把捕获变量移进 `spawn(async move)` 前先 clone（E0507）；`&String` vs `&str` 比较两侧 `.as_str()`。
 - 文件对话框：`SaveDialog::new().file_name(默认名).filter(FileFilter::new("Excel",["xlsx"]))` → `pick_save_path`；取消=Ok(None)。
@@ -118,3 +120,16 @@ target 目录有并发锁（别的 agent 同时在跑时输出 `Blocking waiting
 - 旧 React 页面 = 功能规格：`src/pages/*.tsx`（列顺序、筛选器、按钮、弹窗流程、导出格式）。
 - IPC ↔ core 映射：`src-tauri/src/lib.rs` 命令注释即参数语义（含级联删除、日志回填、Duplicate 确认重试等细节）。
 - 操作日志：写操作后 core 已内置 actionlog 回填的函数别再手写；core 没写的（如批量导入条数）参照 Tauri 壳补。
+
+## 实测补充（项目经费页复刻 · 2026-12-02）
+
+- ⚠️ **表格一律用 CSS grid 行**：NSH 的 flex 行里「`w(固定)` + `flex:1` 混排」不按 CSS 分配剩余空间——实测固定列按内容比例长胖、伸缩列停在 min-content（表头文字挤成一团）。正解 = `.grid().grid_template_columns(tpl).w_full()` 的行容器，表头行与每个数据行套**同一个 template** → 逐列严格对齐（`fund.rs` 的 `grid_row/grid_head/g_head/g_cell/g_box` + `TREE_COLS`/`X_COLS`）。
+  - 轨道只写纯 `1fr`：`minmax(96px,1fr)` 在 NSH 里会把后面的轨道挤成 0（末列内容直接消失）。
+  - grid 子项自己不要再带 `.w()/.flex_grow()/.flex_shrink()`；宽度全交给轨道。
+  - 执行率进度条 min-content = track(90)+gap(8)+文字(50)+内衬(16) = 164 → 该列固定宽度取 176，否则行溢出、表头错位。
+- ⚠️ **`.tooltip()` 参数是「提示元素本身」**：传裸 `text(..)` 会被当成普通子节点参与布局（实测「折叠」二字常驻渲染在行上）。必须 `nsh_base::tooltip().child(text(..))`。
+- ⚠️ **展开的明细行必须是父行的兄弟**：把子行 `.child()` 挂到行容器（flex_row）上会被横排并与后续行重叠；`when(cond, ..)` 区域在这里也不参与列向布局 → 用 `dynamic(move || if expanded { rows } else { vec![] })` 出列。
+- ⚠️ **左右分栏 `flex_grow(10)/flex_grow(7)` 之后不要再叠 `.flex_1()`**（`flex_1()` = `1 1 0`，会把 grow 覆盖成 1 → 左列只剩 1/8 宽，树表表头被压成一个小药丸）。旧 CSS `align-items:flex-start` + 两列各自 `align-self:stretch` 等价于 NSH 里父行不设 items_start（默认拉伸）。
+- **select 自绘触发器统一化**：`sel_trigger(label, width: Option<f32>, height)`（`width=None` → `.flex_1()`）；`select()` 默认触发器不显示当前值，一律 `.trigger(sel_trigger(...))`。
+- **饼图照旧 SVG 用 `canvas()` 手绘**（`nsh_base::plot` 的 `SliceClass` 只有 5 个 `fill-chart-*` token，且没有中心文案槽位）：10 色 pastel 调色板（旧 `BudgetPieChart.tsx COLORS`）、扇区从 12 点顺时针（角度 = 度 − 90 转 `Radians`，`arc` 默认顺时针）、描边取页面底色 1.5、中心圆 0.55r 同底色 + 「合计」11px / 金额 16px 600（`fill_text` + `text_align(TextAlign::Center)` + `text_baseline(Middle)`）。
+- 截图/点击工装（本轮踩坑，脚本已更新）：`click-shot.ps1` 的 `-Clicks 'a,b','c,d'` 在 `powershell -File` 下会被并成一个字符串 → 只会点第一下（曾误判「页面点不动」）；改用 `.dsh-tmp\click-shot2.ps1 -Clicks 'x,y;x,y'`（SendInput + 每点间隔 `-GapMs`）。窗口位置会被 NSH 记忆/层叠（88→176→396），脚本每点前重读 `GetWindowRect`。桌面在某些时刻整屏 `CopyFromScreen` 会报「参数无效/句柄无效」（与代码无关，稍后重试即可）。

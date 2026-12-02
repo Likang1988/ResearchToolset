@@ -117,7 +117,7 @@ fn progress_bar(percent: impl Fn() -> f32 + 'static) -> AnyElement {
                 .h(px(6.0))
                 .rounded(px(3.0))
                 .bg(move || theme().primary)
-                .w(move || percentage(percent().clamp(0.0, 100.0))),
+                .w(move || percentage(percent().clamp(0.0, 100.0) / 100.0)),
         )
         .into_element()
 }
