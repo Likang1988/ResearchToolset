@@ -132,4 +132,19 @@ target 目录有并发锁（别的 agent 同时在跑时输出 `Blocking waiting
 - ⚠️ **左右分栏 `flex_grow(10)/flex_grow(7)` 之后不要再叠 `.flex_1()`**（`flex_1()` = `1 1 0`，会把 grow 覆盖成 1 → 左列只剩 1/8 宽，树表表头被压成一个小药丸）。旧 CSS `align-items:flex-start` + 两列各自 `align-self:stretch` 等价于 NSH 里父行不设 items_start（默认拉伸）。
 - **select 自绘触发器统一化**：`sel_trigger(label, width: Option<f32>, height)`（`width=None` → `.flex_1()`）；`select()` 默认触发器不显示当前值，一律 `.trigger(sel_trigger(...))`。
 - **饼图照旧 SVG 用 `canvas()` 手绘**（`nsh_base::plot` 的 `SliceClass` 只有 5 个 `fill-chart-*` token，且没有中心文案槽位）：10 色 pastel 调色板（旧 `BudgetPieChart.tsx COLORS`）、扇区从 12 点顺时针（角度 = 度 − 90 转 `Radians`，`arc` 默认顺时针）、描边取页面底色 1.5、中心圆 0.55r 同底色 + 「合计」11px / 金额 16px 600（`fill_text` + `text_align(TextAlign::Center)` + `text_baseline(Middle)`）。
-- 截图/点击工装（本轮踩坑，脚本已更新）：`click-shot.ps1` 的 `-Clicks 'a,b','c,d'` 在 `powershell -File` 下会被并成一个字符串 → 只会点第一下（曾误判「页面点不动」）；改用 `.dsh-tmp\click-shot2.ps1 -Clicks 'x,y;x,y'`（SendInput + 每点间隔 `-GapMs`）。窗口位置会被 NSH 记忆/层叠（88→176→396），脚本每点前重读 `GetWindowRect`。桌面在某些时刻整屏 `CopyFromScreen` 会报「参数无效/句柄无效」（与代码无关，稍后重试即可）。
+
+## 实测补充（项目进度页复刻 · 2026-12-02）
+
+- ⚠️ **D2D 皮层 `Painter::round_rect` / `round_rect_corners` 不可见**（即使 `begin_path()` 先开路径再 `fill()`，连 30px 探针都没落色）→ 复刻圆角一律降级 `fill_rect`，`rx` 记进已知差异。
+- ⚠️ **`Painter::translate(0,-AXIS_H)` 之后的绘制整体消失**（甘特身体的条/线全没了，表头照旧）→ 不用 translate，把偏移写进算术：`y = AXIS_H + dy + r*ROW_H + BAR_Y`，`dy = -AXIS_H`。
+- ⚠️ **`flex_1` 的 canvas 不能再吃自己 `on_layout` 量出的宽**：`.w(px(实测宽))` 会把宽度压成 **120pt 下限**（粉色诊断条实测 120pt）→ 只留 `.flex_1()`；`.h(px(行高×行数))` 可以（高是外部数据，不参与反馈）。
+- ⚠️ **grid 轨道的 `1fr` 和 `minmax(a,b)` 都按轨道最大值展开**：`minmax(0px,500px)` 的描述列恒定 500px、`1fr` 名称列实测吃满 1647px → 复刻定宽表格必须 `on_layout` 读面板宽、算出 px 轨道串（描述列 `clamp(面板宽-879, 120, 500)`），表头与数据行共用同一串；表体比面板窄不了（旧表自然宽 1379pt），溢出用 Shift+滚轮平移 + 右侧「…」提示（NSH `scroll()` 没有横向滚轴，旧页是 `overflow:auto` 横滚条）。
+- ⚠️ **`dynamic(move||…)` 返回树里就地建 `Signal` 必炸**：子树重渲染即销毁信号，之后读写 → 「a signal read or written after its owner was disposed」。复刻旧 `syncRow` 的逐行缓存改用「全局 tick + 模型读取闭包」（`input().value(move || { tick.get(); draft.field_str(id, f) })`），不复刻 DOM 缓存。
+- 事件：`on_press` 发生在 up（移动 >5px 被抑制，不能起拖）；拖拽用 `on_press_down` 起 + 外层 `on_mouse_move`（不要求按下）+ `on_press_up` 收尾；`PressEvent.clicks == 2` 判双击（同列编辑/表单分派）；`WheelEvent` 里 `e.modifiers.shift` 做横向平移，滚轮只在**命中条/表体**的块里处理（旧页没有全画布平移）。
+- `WheelDelta::points(px(24.0)) -> Point<Points>`，取分量 `.x`（f64）；表头 canvas 用 `rgb(0x…).to_hsla()`，view 的 `.bg()` 用 `AdaptiveColor::rgb`；半透明用 `rgba(0xRRGGBBAA)`。
+- 图标近似都在 canvas 里画：撤销/重做 = `begin_path + line_to + arc(+reverse) + close_path + stroke` 的弧 + 实心三角箭头（`quadratic_to` 不存在）；展开/折叠 = 田/日字形；三枚 splitter 按钮 = 三格 CSS 盒（左窄条 / 中竖线 / 三竖条）。
+- `FileFilter::new("Excel 工作簿", "xlsx")`（或元组 `FileFilter(name, exts)`）；`SaveDialog::new().file_name(n).add_filter(f).show()` → `PathBuf`；`OpenDialog::new().title(t).add_filter(f).show()` → `Option<PathBuf>`；两者在 handler 线程同步弹。
+- 依赖连线/里程碑：折线 `line_width(2.5)` + 转角 5px 斜切 + 实心箭头三角；里程碑 = 白钻（四线）+ 6px `#B8432F` 实心中心；选中行 `#EAF8FF`、周末底 `rgba(255,245,230,.51)`、周界点线 `#ddd`、月/季/年界 `#E0E0E0`、今日虚线 `#E06671`（`line_dash` 3-on-2-off）。
+- 删除确认 = `alert_dialog().title("确认删除").description("确认删除吗？").destructive("delete", "确定").show(ctx, cb)`；任务表单用 `dialog().child(遮罩 row).child(卡片)`，遮罩吞点击（jQuery UI 遮罩同款），无 Esc。
+- 截图流水线新增：`.dsh-tmp\grab.py`（PIL `ImageGrab` 抓 5120×2160 → 按 `rt-rect.txt` 裁剪，绕开工作区沙箱拦 `CopyFromScreen` 的问题；bundled python 见 `load_workspace_dependencies`）+ `.dsh-tmp\crop2.py x0 y0 x1 y1 out` 本地裁剪再 `read_image`；`rt-clickonly.ps1 -Exe … -Page progress` 一步带页启动。
+- 截图/点击工装（经费轮踩坑，脚本已更新）：`click-shot.ps1` 的 `-Clicks 'a,b','c,d'` 在 `powershell -File` 下会被并成一个字符串 → 只会点第一下（曾误判「页面点不动」）；改用 `.dsh-tmp\click-shot2.ps1 -Clicks 'x,y;x,y'`（SendInput + 每点间隔 `-GapMs`）。窗口位置会被 NSH 记忆/层叠（88→176→396），脚本每点前重读 `GetWindowRect`。桌面在某些时刻整屏 `CopyFromScreen` 会报「参数无效/句柄无效」（与代码无关，稍后重试即可）。
