@@ -1,12 +1,14 @@
 //! ResearchToolset · Native Shell 壳：根组件、侧栏导航与页面装配。
 
-use nsh_base::{button, theme};
+use nsh_base::{button, theme, tooltip};
 use nsh_core::element::desktop::window as app_window;
 use nsh_core::prelude::*;
 
 mod pages;
 pub mod state;
 pub mod ui;
+
+mod icons;
 
 use state::{AppCtx, PageId};
 
@@ -16,56 +18,278 @@ fn native(registry: &mut Registry) {
     registry.register::<App>();
 }
 
-/// 侧栏：品牌行 + 页面列表（选中态高亮）。
-fn sidebar(page: Signal<PageId>) -> impl IntoElement {
-    let pages = [
-        PageId::Home,
-        PageId::Projects,
-        PageId::Fund,
-        PageId::Progress,
-        PageId::Documents,
-        PageId::Outcomes,
-        PageId::Activity,
-        PageId::Budgeting,
-        PageId::Tools,
-        PageId::Settings,
-    ];
-    view()
-        .w(px(208.0))
-        .flex_shrink(0.0)
-        .bg(move || theme().sidebar)
-        .text_color(move || theme().sidebar_foreground)
-        .border_r(px(1.0))
-        .border_color(move || theme().sidebar_border)
-        .pt_4()
-        .child(
-            view()
-                .px_5()
-                .pb_3()
-                .child(text("科研工具集").text_size(px(17.0)).font_weight(FontWeight::SEMIBOLD)),
-        )
-        .child(pages.iter().map(move |item| nav_item(page, *item)))
+// ─────────────────────────────────────────────────────────────────────────────
+// 侧栏（旧 src/components/Sidebar.tsx + fluent.css 的 .sidebar/.nav-item 规则）
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// 旧 `.sidebar{width:var(--sidebar-width)}` = 150px。
+const SIDEBAR_W: f32 = 150.0;
+/// 旧 `.sidebar.collapsed{width:52px}`。
+const SIDEBAR_W_COLLAPSED: f32 = 52.0;
+/// 旧 `.nav-item{padding:8px 12px}` + 18px 图标 = 34px 行高。
+const NAV_H: f32 = 34.0;
+/// 旧 `.nav-item .nav-icon{width:18px;height:18px}`。
+const NAV_ICON: f32 = 18.0;
+/// 旧 `--font-size`（侧栏标签）。
+const NAV_FONT: f32 = 12.0;
+
+/// 上段 9 项（旧 `NAV_ITEMS` 中 `position: "top"`，顺序照抄）。
+const NAV_TOP: [PageId; 9] = [
+    PageId::Home,
+    PageId::Projects,
+    PageId::Fund,
+    PageId::Progress,
+    PageId::Documents,
+    PageId::Outcomes,
+    PageId::Activity,
+    PageId::Budgeting,
+    PageId::Tools,
+];
+
+/// 该页的旧内联 SVG 图标 key（`icons.tsx` / `Sidebar.tsx` 的 `InlineIcon`）。
+fn nav_icon_key(item: PageId) -> &'static str {
+    match item {
+        PageId::Home => "home",
+        PageId::Projects => "tab_project",
+        PageId::Fund => "tab_fund",
+        PageId::Progress => "tab_progress",
+        PageId::Documents => "tab_document",
+        PageId::Outcomes => "tab_outcome",
+        PageId::Activity => "tab_activity",
+        PageId::Budgeting => "tab_budget",
+        PageId::Tools => "tools",
+        PageId::Settings => "settings",
+    }
 }
 
-fn nav_item(page: Signal<PageId>, item: PageId) -> impl IntoElement {
+/// 成对配色（浅 / 深），对应旧 `fluent.css` 的 `:root` 与 `html[data-theme="dark"]`。
+fn pal(light: u32, dark: u32) -> AdaptiveColor {
+    AdaptiveColor::new(rgb(light).to_hsla(), rgb(dark).to_hsla())
+}
+
+/// 成对配色 + 各自透明度（`la`/`da` 取 0..1）。
+fn pal_a(light: u32, la: f32, dark: u32, da: f32) -> AdaptiveColor {
+    AdaptiveColor::new(
+        rgb(light).to_hsla().opacity(la),
+        rgb(dark).to_hsla().opacity(da),
+    )
+}
+
+/// 旧 `--bg`（页面底：浅 #f5f5f5 / 深 #1f2123）。
+fn app_bg() -> AdaptiveColor {
+    pal(0xF5F5F5, 0x1F2123)
+}
+
+/// 旧 `--sidebar-bg`（浅 #fafafa / 深 #26282b）。
+fn side_bg() -> AdaptiveColor {
+    pal(0xFAFAFA, 0x26282B)
+}
+
+/// 旧 `--border`。
+fn side_border() -> AdaptiveColor {
+    pal_a(0x000000, 0.10, 0xFFFFFF, 0.14)
+}
+
+/// 旧 `--text`。
+fn side_text() -> AdaptiveColor {
+    pal(0x1A1A1A, 0xE6E6E6)
+}
+
+/// 旧 `--hover`。
+fn side_hover() -> AdaptiveColor {
+    pal_a(0x000000, 0.03, 0xFFFFFF, 0.055)
+}
+
+/// 旧 `--selected`（选中项淡蓝底）。
+fn side_selected() -> AdaptiveColor {
+    pal_a(0x0078D4, 0.10, 0x4CC2FF, 0.16)
+}
+
+/// 旧 `--accent`（Fluent 蓝）。
+fn side_accent() -> AdaptiveColor {
+    pal(0x0078D4, 0x4CC2FF)
+}
+
+/// 侧栏：上段 9 项 + 下段「设置」+ 底部折叠按钮（旧页默认折叠，只显图标，hover 出名称提示）。
+fn sidebar(page: Signal<PageId>, collapsed: Signal<bool>) -> View {
+    view()
+        .w(move || {
+            px(if collapsed.get() { SIDEBAR_W_COLLAPSED } else { SIDEBAR_W })
+        })
+        .flex_shrink(0.0)
+        .flex_col()
+        .py(px(8.0))
+        .bg(move || side_bg())
+        .text_color(move || side_text())
+        .border_r(px(1.0))
+        .border_color(move || side_border())
+        .child(
+            view()
+                .flex_1()
+                .min_h(px(0.0))
+                .child(dynamic(move || {
+                    let collapsed_now = collapsed.get();
+                    view()
+                        .flex_1()
+                        .min_h(px(0.0))
+                        .flex_col()
+                        .child(
+                            // 旧 `.sidebar-section{flex:1;gap:2px;padding:0 6px}`
+                            view()
+                                .flex_1()
+                                .min_h(px(0.0))
+                                .flex_col()
+                                .px(px(6.0))
+                                .gap(px(2.0))
+                                .child(NAV_TOP.into_iter().map(|item| nav_item(page, collapsed_now, item))),
+                        )
+                        .child(
+                            // 旧 `.sidebar-section.bottom{flex:0;margin-top:auto;border-top;padding-top:6px}`
+                            view()
+                                .flex_shrink(0.0)
+                                .flex_col()
+                                .px(px(6.0))
+                                .gap(px(2.0))
+                                .pt(px(6.0))
+                                .border_t(px(1.0))
+                                .border_color(move || side_border())
+                                .child(nav_item(page, collapsed_now, PageId::Settings)),
+                        )
+                        .child(collapse_btn(collapsed, collapsed_now))
+                })),
+        )
+}
+
+/// 一条导航项（旧 `.nav-item`：图标 + 标签，选中=淡蓝底+蓝字+左 3px 竖条）。
+fn nav_item(page: Signal<PageId>, collapsed: bool, item: PageId) -> View {
     let selected = move || page.get() == item;
-    button()
-        .h(px(38.0))
-        .px_4()
-        .mx(px(8.0))
-        .my(px(2.0))
-        .rounded(move || theme().radius)
-        .w(px(192.0))
+    let mut row = view()
+        .relative()
+        .w_full()
+        .h(px(NAV_H))
         .flex_row()
         .items_center()
-        .bg(move || if selected() { theme().sidebar_primary } else { theme().sidebar })
+        .gap(px(12.0))
+        .rounded(px(6.0))
+        .flex_shrink(0.0)
+        .bg(move || if selected() { side_selected() } else { AdaptiveColor::TRANSPARENT })
         .hover(|s| {
-            s.bg(move || if selected() { theme().sidebar_primary } else { theme().sidebar_accent })
+            s.bg(move || if selected() { side_selected() } else { side_hover() })
         })
         .on_press(move || page.set(item))
-        .child(text(item.label()).text_size(px(14.0)).text_color(move || {
-            if selected() { theme().sidebar_primary_foreground } else { theme().sidebar_foreground }
-        }))
+        .child(icons::icon(
+            nav_icon_key(item),
+            NAV_ICON,
+            move || if selected() { side_accent() } else { side_text() },
+        ));
+    if collapsed {
+        // 旧 `.sidebar.collapsed .nav-item{justify-content:center;padding:8px 0}`
+        // + `title={item.label}`（折叠时才出提示）
+        row = row
+            .justify_center()
+            .tooltip(tooltip().child(text(item.label()).text_size(px(NAV_FONT))));
+    } else {
+        // 旧 `.nav-item{padding:8px 12px}`：图标 x = 段内衬 6 + 12 = 18pt
+        row = row.px(px(12.0)).child(
+            text(item.label())
+                .text_size(px(NAV_FONT))
+                .text_color(move || if selected() { side_accent() } else { side_text() }),
+        );
+    }
+    // 旧 `.nav-item.active::before`：宽 3px、上下各内缩 8px、圆角 2px 的强调条。
+    // 展开态 left:-6px（贴侧栏左缘），折叠态 left:4px。
+    row.child(
+        view()
+            .absolute()
+            .top(px(8.0))
+            .left(px(if collapsed { 4.0 } else { -6.0 }))
+            .w(px(3.0))
+            .h(px(NAV_H - 16.0))
+            .rounded(px(2.0))
+            .bg(move || if selected() { side_accent() } else { AdaptiveColor::TRANSPARENT }),
+    )
+}
+
+/// 底部折叠按钮（旧 `.sidebar-collapse-btn`：chevron + 「折叠」，margin 6px）。
+fn collapse_btn(collapsed: Signal<bool>, is_collapsed: bool) -> View {
+    view()
+        .h(px(NAV_H))
+        .flex_row()
+        .items_center()
+        .gap(px(12.0))
+        .rounded(px(6.0))
+        .flex_shrink(0.0)
+        .mx(px(6.0))
+        .my(px(6.0))
+        .bg(AdaptiveColor::TRANSPARENT)
+        .hover(|s| s.bg(move || side_hover()))
+        .on_press(move || collapsed.set(!collapsed.get()))
+        .tooltip(tooltip().child(
+            text(if is_collapsed { "展开侧边栏" } else { "折叠侧边栏" }).text_size(px(NAV_FONT)),
+        ))
+        .child(icons::icon(
+            if is_collapsed { "chevron_right" } else { "chevron_left" },
+            NAV_ICON,
+            move || side_text(),
+        ))
+        .when(!is_collapsed, |v| {
+            v.pl(px(12.0)).child(
+                text("折叠")
+                    .text_size(px(NAV_FONT))
+                    .text_color(move || side_text()),
+            )
+        })
+}
+
+
+/// 内容区（旧 `<main class="content">`：非 home 页有 `.content-header`，
+/// `.content-body{padding:8px 28px 28px}`，home 页 `--flush` 无内边距）。
+/// 内容区（旧 `<main class="content">`：非 home 页有 `.content-header`，
+/// `.content-body{padding:8px 28px 28px}`，home 页 `--flush` 无内边距）。
+fn content_area(page: Signal<PageId>) -> View {
+    view()
+        .flex_1()
+        .min_w(px(0.0))
+        .flex_col()
+        .child(
+            view()
+                .flex_1()
+                .min_h(px(0.0))
+                .child(dynamic(move || {
+                    let item = page.get();
+                    let flush = item == PageId::Home;
+                    let mut col = view()
+                        .flex_1()
+                        .min_h(px(0.0))
+                        .flex_col()
+                        .overflow_hidden();
+                    if !flush {
+                        // 旧 `.content-header{padding:18px 28px 12px;gap:12px}` + `h1{20px/600}`
+                        col = col.child(
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(12.0))
+                                .pt(px(18.0))
+                                .px(px(28.0))
+                                .pb(px(12.0))
+                                .flex_shrink(0.0)
+                                .child(
+                                    text(item.label())
+                                        .text_size(px(20.0))
+                                        .font_weight(FontWeight::SEMIBOLD),
+                                ),
+                        );
+                    }
+                    // 旧 `.content-body{padding:8px 28px 28px;flex:1;min-height:0}`；
+                    // home 页 `--flush{padding:0;overflow:hidden}`
+                    let mut body = view().flex_1().min_h(px(0.0)).overflow_hidden();
+                    if !flush {
+                        body = body.pt(px(8.0)).px(px(28.0)).pb(px(28.0));
+                    }
+                    col.child(body.child(page_body(page)))
+                })),
+        )
 }
 
 /// 顶部错误横幅（`state::report_error` 落点）。
@@ -172,31 +396,27 @@ pub fn App() -> impl IntoElement {
         pending_project: signal(None),
         fund_project: signal(None),
     };
+    // 旧 Sidebar.tsx：折叠状态是侧栏组件内 state（每次启动都回到「折叠」）
+    let sidebar_collapsed = signal(true);
     provide_context(ctx.clone());
     let page = ctx.page;
     let error = ctx.error;
+    let collapsed = sidebar_collapsed;
 
     let content = move || match state::db_error() {
         Some(message) => db_error_page(message.into()).into_element(),
         None => view()
             .flex_1()
-            .bg(move || theme().background)
-            .text_color(move || theme().foreground)
+            .bg(move || app_bg())
+            .text_color(move || side_text())
             .child(error_banner(error))
             .child(
                 view()
                     .flex_row()
                     .flex_1()
                     .min_h(px(0.0))
-                    .child(sidebar(page))
-                    .child(
-                        view()
-                            .flex_1()
-                            .min_w(px(0.0))
-                            .p_5()
-                            .overflow_hidden()
-                            .child(page_body(page)),
-                    ),
+                    .child(sidebar(page, collapsed))
+                    .child(content_area(page)),
             )
             .into_element(),
     };

@@ -30,8 +30,14 @@ pub fn page_header(title: &'static str, subtitle: &'static str) -> View {
 }
 
 /// 主按钮（primary 底色）。
+///
+/// 一律 `flex_row + items_center + justify_center`：调用方给固定高度时文字垂直居中
+/// （旧页 button 都是 `padding:6px 14px` 的行内盒，浏览器天然居中）。
 pub fn primary_button(label: &'static str, on_press: impl Fn() + 'static) -> impl IntoElement {
     button()
+        .flex_row()
+        .items_center()
+        .justify_center()
         .px(px(14.0))
         .py(px(8.0))
         .rounded(move || theme().radius)
@@ -48,6 +54,9 @@ pub fn primary_button(label: &'static str, on_press: impl Fn() + 'static) -> imp
 /// 次级按钮（muted 底）。
 pub fn ghost_button(label: &'static str, on_press: impl Fn() + 'static) -> impl IntoElement {
     button()
+        .flex_row()
+        .items_center()
+        .justify_center()
         .px(px(14.0))
         .py(px(8.0))
         .rounded(move || theme().radius)
@@ -66,6 +75,9 @@ pub fn ghost_button(label: &'static str, on_press: impl Fn() + 'static) -> impl 
 /// 危险按钮（destructive）。
 pub fn danger_button(label: &'static str, on_press: impl Fn() + 'static) -> impl IntoElement {
     button()
+        .flex_row()
+        .items_center()
+        .justify_center()
         .px(px(14.0))
         .py(px(8.0))
         .rounded(move || theme().radius)
