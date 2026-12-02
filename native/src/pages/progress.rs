@@ -1455,7 +1455,7 @@ fn head_cells(g: &Grid, zi: usize) -> (Vec<HC>, Vec<HC>) {
                             x1: x(me + chrono::Duration::days(1)),
                             label: if big {
                                 // 旧 date.js 的 MMMM 未中文化 → 英文月名
-                                EN_MONTHS[md.month0() as usize].to_string()
+                                format!("{}月", md.month0() + 1)
                             } else {
                                 format!("{}月", md.month())
                             },
@@ -1471,10 +1471,6 @@ fn head_cells(g: &Grid, zi: usize) -> (Vec<HC>, Vec<HC>) {
     (r1, r2)
 }
 
-const EN_MONTHS: [&str; 12] = [
-    "January", "February", "March", "April", "May", "June", "July", "August", "September",
-    "October", "November", "December",
-];
 
 fn add_months(d: NaiveDate, n: u32) -> NaiveDate {
     let total = d.year() * 12 + d.month0() as i32 + n as i32;
@@ -1498,11 +1494,12 @@ fn paint_gantt(
     sel: Option<&str>,
     pal: &Pal,
     mode: PaintMode,
+    fill_h: f32,
 ) -> Painter {
     let _ = &sel;
     let vw = g.width().max(1.0);
     let h = if mode == PaintMode::Body {
-        ROW_H * rows.len().max(1) as f32
+        (ROW_H * rows.len().max(1) as f32).max(fill_h)
     } else {
         AXIS_H + ROW_H * rows.len().max(1) as f32
     };
@@ -1599,6 +1596,12 @@ fn paint_gantt(
         }
         p = p.fill_color(pal.line).fill_rect(0.0, y0 + ROW_H - 1.0, vw, 1.0);
         idx += 1;
+    }
+    // 空行行线：旧页行线铺满整个体表区
+    let mut fy = ay + idx as f32 * ROW_H + ROW_H - 1.0;
+    while fy < h {
+        p = p.fill_color(pal.line).fill_rect(0.0, fy, vw, 1.0);
+        fy += ROW_H;
     }
 
     // 依赖线（先画，压在条下）
@@ -2539,16 +2542,16 @@ fn task_table(
             let d = draft.clone();
             let f = form.clone();
             let cells_vec: Vec<AnyElement> = vec![
-                // 1. 行号 + e（点击开表单）
+                // 1. 行号 + ✎（点击开表单，旧 `#symbol-edit`）
                 cell(
                     vec![
                         text(format!("{}", i + 1))
                             .text_size(px(14.0))
                             .text_color(rgb(0x666666).to_hsla())
                             .into_element(),
-                        text("e")
-                            .text_size(px(13.0))
-                            .text_color(rgb(0x333333).to_hsla())
+                        text("\u{270E}")
+                            .text_size(px(10.0))
+                            .text_color(rgb(0x888888).to_hsla())
                             .into_element(),
                     ],
                     Al::R,
@@ -2830,6 +2833,47 @@ fn tool_button(
         .into_element()
 }
 
+/// splitter 竖条（旧 `.vSplitBar` 贯穿全高：5px 条 + 两侧暗边（等价 `box-shadow:0 0 3px rgba(0,0,0,.4)`）
+/// + 中点 grip）。表头带 / 体表 / 滚动条带各挂一段 → 视觉上是一条分界线，整条都能按住拖。
+fn split_strip(h: f32, grip: bool, split: Signal<bool>) -> View {
+    let mut v = view()
+        .w(px(HANDLE_W))
+        .h(px(h))
+        .flex_shrink(0.0)
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap_1()
+        .bg(rgba(0xAAAAAA33).to_hsla())
+        .border_l(px(1.0))
+        .border_r(px(1.0))
+        .border_color(rgba(0x0000002E).to_hsla())
+        .hover(|st| st.bg(rgba(0xAAAAAA80).to_hsla()))
+        .on_press_down(move |_: &PressEvent| split.set(true));
+    if grip {
+        v = v.child(dot()).child(dot()).child(dot());
+    }
+    v
+}
+
+/// 空行补齐（旧页 `.splitBox1` 的行线铺满整个表格盒）。
+fn fill_rows(n: usize, tpl: &str) -> Vec<AnyElement> {
+    (0..n)
+        .map(|_| {
+            grid_row(
+                (0..13)
+                    .map(|k| cell(vec![], Al::L, 0.0, k == 12).into_element())
+                    .collect(),
+                tpl,
+                ROW_H,
+            )
+            .border_b(px(1.0))
+            .border_color(rgb(0xEEEEEE).to_hsla())
+            .into_element()
+        })
+        .collect()
+}
+
 /// splitter 顶端三枚箭头（旧 `.vSplitBar .toLeft/.toCenter/.toRight`：宽 15px、字号 10px、
 /// 常态 `rgba(47,170,201,.3)`、悬停 `rgba(47,170,201,1)`）。kind: 0=靠左 1=居中 2=靠右。
 fn split_arrow(kind: u8, on: impl Fn() + 'static) -> View {
@@ -2949,6 +2993,7 @@ fn gantt_body(
     menu: Signal<Option<(String, f32, f32)>>,
     cw: Signal<f32>,
     aw: Signal<f32>,
+    ah: Signal<f32>,
     ax: Signal<f32>,
     pan: Signal<f32>,
     split: Signal<bool>,
@@ -2973,7 +3018,10 @@ fn gantt_body(
             let d = draft.clone();
             make_grid(&d.visible(), d.zoom(), 0.0).width() as f32
         };
-        let body_h = h.max(1.0);
+        // 体表高：至少铺满可视区（旧页行线铺满整个区域）
+        let vh = (ah.get() - AXIS_H - 17.0).max(0.0);
+        let body_h = h.max(vh).max(1.0);
+        let n_fill = ((body_h / ROW_H).floor() as usize).saturating_sub(rows.len());
         let _ = cw.get();
 
         // 左：表头带（Shift+滚轮横向平移，等价旧页表格盒的横向滚动条）
@@ -3007,6 +3055,9 @@ fn gantt_body(
             .justify_center()
             .gap_1()
             .bg(rgba(0xAAAAAA33).to_hsla())
+            .border_l(px(1.0))
+            .border_r(px(1.0))
+            .border_color(rgba(0x0000002E).to_hsla())
             .hover(|s| s.bg(rgba(0xAAAAAA80).to_hsla()))
             .on_press_down(move |_: &PressEvent| split.set(true))
             .child(
@@ -3050,7 +3101,7 @@ fn gantt_body(
             move || {
                 let _ = tick.get();
                 let g = make_grid(&d.visible(), d.zoom(), pan.get());
-                paint_gantt(&g, d.zoom(), &d.visible(), None, &palette(), PaintMode::Head)
+                paint_gantt(&g, d.zoom(), &d.visible(), None, &palette(), PaintMode::Head, 0.0)
             }
         })
         .flex_1()
@@ -3072,6 +3123,7 @@ fn gantt_body(
             .overflow_hidden()
             .on_layout(move |b: &Bounds<Points>| {
                 aw.set(b.size.width.0.round());
+                ah.set(b.size.height.0.round());
                 ax.set(b.origin.x.0);
             })
             .on_mouse_move({
@@ -3154,9 +3206,10 @@ fn gantt_body(
                                 form.clone(),
                                 menu,
                                 cols_tpl(left_px + tpx),
-                            ))),
+                            )))
+                            .child(fill_rows(n_fill, &cols_tpl(left_px + tpx))),
                     )
-                    .child(view().w(px(HANDLE_W)).flex_shrink(0.0))
+                    .child(split_strip(body_h, true, split))
                     .child(
                         canvas({
                             let d = draft.clone();
@@ -3172,6 +3225,7 @@ fn gantt_body(
                                     sel.as_deref(),
                                     &palette(),
                                     PaintMode::Body,
+                                    body_h,
                                 )
                             }
                         })
@@ -3215,7 +3269,7 @@ fn gantt_body(
                     .flex_shrink(0.0)
                     .h(px(17.0))
                     .child(hbar(left_px.max(0.0), tpan, left_px, TABLE_W, hdrag[0].clone()))
-                    .child(view().w(px(HANDLE_W)).flex_shrink(0.0))
+                    .child(split_strip(17.0, false, split))
                     .child(hbar(cw.get().max(0.0), pan, cw.get(), total_w, hdrag[1].clone())),
             ))
             .child(status_box(menu, draft.clone(), tick));
@@ -3240,11 +3294,12 @@ pub fn Page() -> impl IntoElement {
     let draft = Draft::new(SPLIT_DEFAULT);
     let rev = signal(0_u64);
     let tick = signal(0_u64);
-    let status = signal(SharedString::from("就绪"));
+    let status = signal(SharedString::from("就绪·mk7"));
     let pid = signal(state::take_pending_project());
     let menu = signal(Option::<(String, f32, f32)>::None);
     let cw = signal(0_f32);
     let aw = signal(0_f32);
+    let ah = signal(0_f32);
     let ax = signal(0_f32);
     let pan = signal(0_f32);
     let split = signal(false);
@@ -3633,6 +3688,7 @@ pub fn Page() -> impl IntoElement {
                         menu,
                         cw,
                         aw,
+                        ah,
                         ax,
                         pan,
                         split,
