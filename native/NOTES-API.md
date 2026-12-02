@@ -97,7 +97,7 @@ core 直调（无 IPC）：`research_toolset_core::{db, models, logging, attachm
 - 右键菜单：`on_context_menu(|e| …)`，`e.page_position.{x,y}.0` 喂 overlay 的 `.left(px(..)).top(px(..))`；overlay 无 anchor=按根视图 fixed 铺满不受裁剪；点击穿透背板要 `.bg(rgba(0x00000001))` 非全透明。
 - `set_clipboard(t)` 同步生效返回可丢弃 Answer。**handler/async 里慎用 `use_context`**：组件顶层 `let ctx = state::ctx()` 存进自有结构，之后用 ctx 的信号，别在闭包深处再 state::ctx()。
 - Canvas（甘特/图表）：`canvas(move || Painter)` 闭包=绑定（读信号自动重绘）；`Painter::new()` 链式记录（fill_color/stroke_color/line_width/line_dash/begin_path/move_to/line_to/close_path/fill/stroke/fill_rect/fill_text/arc/translate…=Canvas2D 蛇形名）；token 进画布用 `color(theme().x)` 转当前外观 Hsla；`CanvasTextAlign/CanvasTextBaseline/LineCap/FillRule` 需 `use nsh_core::canvas::{..}`；`line_dash` 用完必须 `&[]` 复位；宽度靠 `.on_layout(|b| …)` 回存 Signal<f32> 且**必须 round**（防 dynamic 重建自激循环）；画布高=行高×行数时外套 dynamic 重建收敛。
-- 通用坑：`button()/input()/dialog()/alert_dialog()/theme()` 都在 `nsh_base` 不在 prelude（prelude 只有 `Input` 类型）；`Vec<AnyElement>` 只实现 IntoElements（`.child(iter)` 而非 `.collect().into_element()`）；`match` 单位值两臂写块 `{ …; }`。
+- 通用坑：`button()/input()/dialog()/alert_dialog()/theme()` 都在 `nsh_base` 不在 prelude（prelude 只有 `Input` 类型）；**定高按钮必须 `.flex_row().items_center().justify_center()`**（Button 零皮默认 column，文字顶对齐偏上——用户已点名）；`Vec<AnyElement>` 只实现 IntoElements（`.child(iter)` 而非 `.collect().into_element()`）；`match` 单位值两臂写块 `{ …; }`。
 - 回调都是 `Fn`：页面状态做成 `#[derive(Clone,Copy)]` 句柄（Signal/Memo 皆 Copy）+ 方法，别攒 `Rc<dyn Fn()>`（E0507/E0382 地狱）。
 - `db().with/with_mut` 的 `Result<_,String>` 转换必须**在闭包内** `.map_err(...)`（外置 E0308）。
 - `each()` 别塞进 `dynamic` 区（整表重建抢输入焦点）；行 handler 捕获稳定 uid 而非索引；`when().otherwise()` 两支统一 `.into_element()`。
