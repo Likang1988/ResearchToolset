@@ -4,7 +4,8 @@
 //! 版本 / 关键词 / 上传时间 / 描述 / 文档附件。
 //! 筛选：项目下拉（全部文档/单项目）+ 关键词（名称/描述/关键词 contains，忽略大小写）
 //! + 类型下拉。工具栏：添加 / 编辑（选中一行）/ 批量删除（alert_dialog 确认，
-//! 删库后清盘）/ 导出信息（Excel）/ 刷新。附件动作在行内按钮弹出的动作窗里：
+//! 删库后清盘）；筛选行右侧：导出信息（Excel）/ 导出附件（拷到 文档附件_{财务编号}）。
+//! 附件动作在行内按钮弹出的动作窗里：
 //! 查看 / 路径 / 下载 / 替换 / 删除（无附件时=上传），附件经
 //! attachments::save_attachment 落规则目录后由 update_document_file_path 写库。
 //!
@@ -13,7 +14,10 @@
 use std::path::{Path, PathBuf};
 
 use chrono::Local;
-use nsh_base::{alert_dialog, button, dialog as nsh_dialog, input, select, theme, SelectEntry, SelectItem};
+use nsh_base::{
+    alert_dialog, button, dialog as nsh_dialog, input, select, theme, tooltip, SelectEntry,
+    SelectItem,
+};
 use nsh_core::file_dialog::{FileFilter, OpenDialog, SaveDialog};
 use nsh_core::prelude::*;
 
@@ -784,9 +788,10 @@ fn delete_selected(ctx: Ctx) {
 fn export_excel(ctx: Ctx) {
     let pid = ctx.project_choice.get();
     let code = match pid {
+        // 旧页文件名：selectedProject?.financial_code ?? "全部"（空/缺省一律「全部」）
         p if p > 0 => project_code(p)
             .filter(|c| !c.trim().is_empty())
-            .unwrap_or_else(|| "项目".into()),
+            .unwrap_or_else(|| "全部".into()),
         _ => "全部".into(),
     };
     let name = format!("文档信息_{code}_{}.xlsx", export_ts());
@@ -820,6 +825,89 @@ fn export_excel(ctx: Ctx) {
     });
 }
 
+/// 导出附件（旧 handleExportAttachments）：选目录 → 把当前筛选结果里带附件的文档
+/// 拷贝到 `文档附件_{financial_code}`（无编号=项目名兜底「项目」）。
+/// 缺失文件跳过不中断；目标重名时 base_1.ext 递增改名（对齐旧页 copy 失败重试）。
+fn export_attachments(ctx: Ctx) {
+    if ctx.project_choice.get() == 0 {
+        state::report_error("请先选择一个项目（「全部文档」模式不支持导出附件）");
+        return;
+    }
+    let kw = ctx.keyword.get().trim().to_lowercase();
+    let ft = ctx.filter_type.get();
+    let rows: Vec<DocRow> = load_rows(ctx.project_choice.get())
+        .into_iter()
+        .filter(|r| doc_matches(&r.doc, &kw, &ft))
+        .filter(|r| r.doc.file_path.is_some())
+        .collect();
+    if rows.is_empty() {
+        state::report_error("当前筛选结果中没有带附件的文档");
+        return;
+    }
+    let code = project_code(ctx.project_choice.get())
+        .filter(|c| !c.trim().is_empty())
+        .unwrap_or_else(|| "项目".into());
+    spawn(async move {
+        let answer = pick_paths(OpenDialog::folders().title("选择附件保存位置")).await;
+        let Ok(Some(dirs)) = answer else {
+            return;
+        };
+        let Some(dir) = dirs.first() else {
+            return;
+        };
+        let base = dir.join(format!("文档附件_{code}"));
+        if let Err(e) = std::fs::create_dir_all(&base) {
+            state::report_error(format!("导出附件失败: {e}"));
+            return;
+        }
+        let mut count = 0_usize;
+        let mut skipped_missing = 0_usize;
+        for r in &rows {
+            let Some(p) = r.doc.file_path.as_deref() else {
+                continue;
+            };
+            if r.missing {
+                skipped_missing += 1; // 源文件已被程序外删除：跳过不中断
+                continue;
+            }
+            let filename = Path::new(p)
+                .file_name()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "attachment".into());
+            // 目标已存在 → base_1.ext 递增（std::fs::copy 默认覆盖，先显式探测）
+            let mut dest = base.join(&filename);
+            let mut counter = 1_u32;
+            while dest.exists() {
+                if counter > 999 {
+                    state::report_error(format!("导出附件失败: {filename} 重名过多"));
+                    return;
+                }
+                let (b, ext) = match filename.rfind('.') {
+                    Some(i) if i > 0 => (filename[..i].to_string(), filename[i..].to_string()),
+                    _ => (filename.clone(), String::new()),
+                };
+                dest = base.join(format!("{b}_{counter}{ext}"));
+                counter += 1;
+            }
+            match std::fs::copy(p, &dest) {
+                Ok(_) => count += 1,
+                Err(e) => {
+                    state::report_error(format!("导出附件失败: {e}"));
+                    return;
+                }
+            }
+        }
+        let mut msg = format!("导出完成，共 {count} 个文档附件");
+        if skipped_missing > 0 {
+            msg.push_str(&format!("\n（{skipped_missing} 个附件文件缺失，已跳过）"));
+        }
+        if count > 0 {
+            msg.push_str(&format!("\n保存位置：{}", base.display()));
+        }
+        show_alert("导出附件", msg);
+    });
+}
+
 /// 附件列按钮（缺失红字提示）。
 fn attach_cell(row: &DocRow, ctx: Ctx) -> View {
     let id = row.doc.id;
@@ -832,10 +920,19 @@ fn attach_cell(row: &DocRow, ctx: Ctx) -> View {
     } else {
         "附件 ▾"
     };
+    // 旧页 title：无附件=添加附件；缺失=附件文件缺失（点击查看处理）；有=管理附件
+    let tip = if !has {
+        "添加附件"
+    } else if missing {
+        "附件文件缺失（点击查看处理）"
+    } else {
+        "管理附件"
+    };
     view()
         .w(px(96.0))
         .flex_shrink(0.0)
         .items_center()
+        .tooltip(tooltip().child(text(tip)))
         .child(
             button()
                 .px_2()
@@ -1011,9 +1108,9 @@ fn form_body(ctx: Ctx) -> Vec<AnyElement> {
             enum_select(ctx.f_type, &type_items(), 200.0, "文档类型"),
         )
         .into_element(),
-        ui::form_row("版本号", text_box("请输入版本号", ctx.f_version, 460.0)).into_element(),
+        ui::form_row("版 本 号", text_box("请输入版本号", ctx.f_version, 460.0)).into_element(),
         ui::form_row(
-            "关键词",
+            "关 键 词",
             text_box("请输入关键词（用逗号分隔）", ctx.f_keywords, 460.0),
         )
         .into_element(),
@@ -1063,7 +1160,7 @@ fn table_body(ctx: Ctx) -> AnyElement {
                 .child(head_cell("文档名称", 200.0, true))
                 .child(head_cell("类型", 90.0, false))
                 .child(head_cell("版本", 70.0, false))
-                .child(head_cell("关键词", 140.0, false))
+                .child(head_cell("关键词", 140.0, true))
                 .child(head_cell("上传时间", 140.0, false))
                 .child(head_cell("描述", 220.0, true))
                 .child(head_cell("文档附件", 96.0, false))
@@ -1102,7 +1199,7 @@ fn table_body(ctx: Ctx) -> AnyElement {
                     .child(cell(d.name.clone(), 200.0, true))
                     .child(cell(d.doc_type.clone(), 90.0, false))
                     .child(cell(d.version.clone().unwrap_or_default(), 70.0, false))
-                    .child(cell(d.keywords.clone().unwrap_or_default(), 140.0, false))
+                    .child(cell(d.keywords.clone().unwrap_or_default(), 140.0, true))
                     .child(
                         cell(
                             d.upload_time
@@ -1195,9 +1292,7 @@ pub fn Page() -> impl IntoElement {
                 .child(view().flex_1())
                 .child(ui::primary_button("添加文档", move || open_add(ctx)))
                 .child(ui::ghost_button("编辑文档", move || open_edit(ctx)))
-                .child(ui::danger_button("删除文档", move || delete_selected(ctx)))
-                .child(ui::ghost_button("导出信息", move || export_excel(ctx)))
-                .child(ui::ghost_button("刷新", || state::refresh())),
+                .child(ui::danger_button("删除文档", move || delete_selected(ctx))),
         )
         // 筛选行
         .child(
@@ -1225,7 +1320,10 @@ pub fn Page() -> impl IntoElement {
                 .child(ui::ghost_button("重置筛选", move || {
                     reset_ctx.keyword.set(String::new());
                     reset_ctx.filter_type.set(ALL_TYPE.to_string());
-                })),
+                }))
+                .child(view().flex_1())
+                .child(ui::ghost_button("导出信息", move || export_excel(ctx)))
+                .child(ui::ghost_button("导出附件", move || export_attachments(ctx))),
         )
         // 表格（卡片 + 纵向滚动）
         .child(
