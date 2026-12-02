@@ -24,8 +24,10 @@
 //! 与旧页的已知差异（受 NSH 组件能力限制，逐条记在文末 NOTES 或此处）：
 //! - teamwork 图标字体不可得：12 枚按钮用等价 Unicode 字形，导入/导出/保存与
 //!   splitter 三枚按 feather/几何形状自绘（canvas），悬停 `title` 文案逐字照抄。
-//! - 左表比面板宽时旧页给横向滚动条；NSH `scroll()` 无水平轴，改 **Shift+滚轮** 平移
-//!   表格内容（`cols_tpl()` 按面板宽现算末列，最多少到 120px）。
+//! - 左表/右图各有一条常显横向滚动条（旧 `.splitBox1/.splitBox2 { overflow-x: scroll }`），
+//!   用 view 手绘原生皮（17px、两端 17px 箭头、`#c1c1c1` 拖块按视口/内容比例），可拖可点；
+//!   另外 Shift+滚轮仍可平移表格（旧页没有，多出来的便利）。`cols_tpl()` 按面板宽现算末列，
+//!   最多少到 120px。
 //! - 条形 rx=2 未做：本后端 `Painter::round_rect` 不落笔（fill_rect / line_to 正常），
 //!   2px 圆角在 20px 条高上不可见；体表画布也不用 `Painter::translate`，改把 y 基准减一个表头高。
 //! - 内联单元格的编辑不进撤销栈（撤销只覆盖结构性操作、表单保存、拖动、导入/清空）。
@@ -74,6 +76,8 @@ const TABLE_W: f32 = 1379.0;
 const SPLIT_MIN: f32 = 0.1;
 const SPLIT_DEFAULT: f32 = 60.0;
 const HANDLE_W: f32 = 5.0;
+/// 滚动条箭头一格 = Chrome 的 40px。
+const SCROLL_ARROW: f32 = 40.0;
 
 /// 状态（旧 CHANGE_STATUS 六项，顺序即菜单顺序）。
 const STATUSES: [(&str, &str, u32); 6] = [
@@ -2826,6 +2830,116 @@ fn tool_button(
         .into_element()
 }
 
+/// splitter 顶端三枚箭头（旧 `.vSplitBar .toLeft/.toCenter/.toRight`：宽 15px、字号 10px、
+/// 常态 `rgba(47,170,201,.3)`、悬停 `rgba(47,170,201,1)`）。kind: 0=靠左 1=居中 2=靠右。
+fn split_arrow(kind: u8, on: impl Fn() + 'static) -> View {
+    let glyph = match kind {
+        0 => "\u{25C0}",
+        2 => "\u{25B6}",
+        _ => "\u{25CF}",
+    };
+    view()
+        .w(px(15.0))
+        .h(px(15.0))
+        .flex_shrink(0.0)
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .bg(rgba(0x2FAAC94D).to_hsla())
+        .hover(|s| s.bg(rgba(0x2FAAC9FF).to_hsla()))
+        .child(text(SharedString::from(glyph.to_string())).size(px(8.0)).text_color(rgb(0xFFFFFF).to_hsla()))
+        .on_press(move |_: &PressEvent| on())
+}
+
+/// 滚动条两端箭头按钮（17px，`#757575`）。
+fn arrow_btn(glyph: &'static str, on: impl Fn() + 'static) -> View {
+    view()
+        .w(px(17.0))
+        .h(px(17.0))
+        .flex_shrink(0.0)
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .bg(AdaptiveColor::rgb(0xF1F1F1, 0x2B2B2B))
+        .child(text(SharedString::from(glyph.to_string())).size(px(8.0)).text_color(rgb(0x757575).to_hsla()))
+        .on_press(move |_: &PressEvent| on())
+}
+
+/// 常显横向滚动条（旧 `.splitBox1/.splitBox2 { overflow-x: scroll }` 的原生皮）：17px 高、
+/// 两端 17px 箭头、`#c1c1c1` 拖块（宽 = 视口/内容，最短 24px）；内容放得下时只剩轨道。
+/// 拖块位置用闭包读 `val`（不在此处反应式取值，避免 dynamic 因拖拽重渲染丢掉 `drag` 状态）。
+fn hbar(w: f32, val: Signal<f32>, view0: f32, total: f32, drag: Rc<RefCell<Option<(f32, f32)>>>) -> View {
+    if w <= 0.0 {
+        return view().w(px(0.0));
+    }
+    let inner = (w - 34.0).max(1.0);
+    let maxv = (total - view0).max(0.0);
+    let thumb = (inner * (view0 / total.max(1.0)).min(1.0)).max(24.0).min(inner);
+    view()
+        .w(px(w))
+        .h(px(17.0))
+        .flex_shrink(0.0)
+        .flex_row()
+        .items_center()
+        .bg(AdaptiveColor::rgb(0xF1F1F1, 0x2B2B2B))
+        .child(arrow_btn("\u{25C0}", {
+            let v = val;
+            move || v.set((v.get() - SCROLL_ARROW).max(0.0))
+        }))
+        .child(
+            view()
+                .flex_1()
+                .min_w(px(0.0))
+                .h(px(17.0))
+                .child({
+                    let th = view()
+                        .ml(move || {
+                            if maxv > 0.5 {
+                                px((val.get() / maxv) * (inner - thumb))
+                            } else {
+                                px(0.0)
+                            }
+                        })
+                        .w(px(thumb))
+                        .h(px(13.0))
+                        .flex_shrink(0.0)
+                        .bg(AdaptiveColor::rgb(0xC1C1C1, 0x555555))
+                        .on_press_down({
+                            let d = drag.clone();
+                            let v = val;
+                            move |e: &PressEvent| {
+                                *d.borrow_mut() = Some((e.page_position.x.0, v.get()));
+                            }
+                        });
+                    if maxv > 0.5 {
+                        th.into_element()
+                    } else {
+                        view().w(px(0.0)).into_element()
+                    }
+                })
+                .on_mouse_move({
+                    let d = drag.clone();
+                    let v = val;
+                    move |e: &MouseEvent| {
+                        if let Some((x0, v0)) = *d.borrow() {
+                            let dx = (e.page_position.x.0 - x0) / (inner - thumb).max(1.0) * maxv;
+                            v.set((v0 + dx).clamp(0.0, maxv));
+                        }
+                    }
+                })
+                .on_press_up({
+                    let d = drag.clone();
+                    move |_: &PressEvent| {
+                        *d.borrow_mut() = None;
+                    }
+                }),
+        )
+        .child(arrow_btn("\u{25B6}", {
+            let v = val;
+            move || v.set((v.get() + SCROLL_ARROW).min(maxv))
+        }))
+}
+
 /// 甘特体：左任务表 + splitter + 右时间轴（两块画布：表头带 / 体表带）。
 fn gantt_body(
     draft: Draft,
@@ -2838,6 +2952,7 @@ fn gantt_body(
     ax: Signal<f32>,
     pan: Signal<f32>,
     split: Signal<bool>,
+    hdrag: [Rc<RefCell<Option<(f32, f32)>>>; 2],
     snap: Rc<RefCell<Option<Snapshot>>>,
     hit: Rc<RefCell<Option<(String, DragMode)>>>,
     tpan: Signal<f32>,
@@ -2853,6 +2968,11 @@ fn gantt_body(
         let zi = draft.zoom();
         let _ = zi;
         let left_px = (aw.get() * draft.left() / 100.0).clamp(0.0, aw.get());
+        // 甘特内容总宽（旧 splitBox2 的 scrollWidth）
+        let total_w = {
+            let d = draft.clone();
+            make_grid(&d.visible(), d.zoom(), 0.0).width() as f32
+        };
         let body_h = h.max(1.0);
         let _ = cw.get();
 
@@ -2889,6 +3009,38 @@ fn gantt_body(
             .bg(rgba(0xAAAAAA33).to_hsla())
             .hover(|s| s.bg(rgba(0xAAAAAA80).to_hsla()))
             .on_press_down(move |_: &PressEvent| split.set(true))
+            .child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .ml(px(-17.0))
+                    .h(px(15.0))
+                    .flex_shrink(0.0)
+                    .child(split_arrow(0, {
+                        let d = draft.clone();
+                        move || {
+                            d.set_left(SPLIT_MIN);
+                            bump(rev);
+                            bump(tick);
+                        }
+                    }))
+                    .child(split_arrow(1, {
+                        let d = draft.clone();
+                        move || {
+                            d.set_left(50.0);
+                            bump(rev);
+                            bump(tick);
+                        }
+                    }))
+                    .child(split_arrow(2, {
+                        let d = draft.clone();
+                        move || {
+                            d.set_left(100.0);
+                            bump(rev);
+                            bump(tick);
+                        }
+                    })),
+            )
             .child(dot())
             .child(dot())
             .child(dot());
@@ -3056,6 +3208,15 @@ fn gantt_body(
                             }
                         }),
                     ),
+            )
+            .child(
+                view()
+                    .flex_row()
+                    .flex_shrink(0.0)
+                    .h(px(17.0))
+                    .child(hbar(left_px.max(0.0), tpan, left_px, TABLE_W, hdrag[0].clone()))
+                    .child(view().w(px(HANDLE_W)).flex_shrink(0.0))
+                    .child(hbar(cw.get().max(0.0), pan, cw.get(), total_w, hdrag[1].clone())),
             ))
             .child(status_box(menu, draft.clone(), tick));
             outer.into_element()
@@ -3087,6 +3248,8 @@ pub fn Page() -> impl IntoElement {
     let ax = signal(0_f32);
     let pan = signal(0_f32);
     let split = signal(false);
+    let hdrag: [Rc<RefCell<Option<(f32, f32)>>>; 2] =
+        [Rc::new(RefCell::new(None)), Rc::new(RefCell::new(None))];
     let snap: Rc<RefCell<Option<Snapshot>>> = Rc::new(RefCell::new(None));
     let hit: Rc<RefCell<Option<(String, DragMode)>>> = Rc::new(RefCell::new(None));
     let tpan = signal(0_f32);
@@ -3461,7 +3624,8 @@ pub fn Page() -> impl IntoElement {
                             }
                         }),
                     ))
-                    .child(gantt_body(
+                    .child(
+                        view().flex_1().min_h(px(0.0)).child(gantt_body(
                         d0.clone(),
                         rev,
                         tick,
@@ -3472,10 +3636,11 @@ pub fn Page() -> impl IntoElement {
                         ax,
                         pan,
                         split,
+                        hdrag.clone(),
                         snap.clone(),
                         hit.clone(),
                         tpan,
-                    ))
+                    )))
                     .into_element()
             }
             })
