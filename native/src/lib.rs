@@ -170,6 +170,7 @@ pub fn App() -> impl IntoElement {
         version: signal(0_u64),
         error: signal(None),
         pending_project: signal(None),
+        fund_project: signal(None),
     };
     provide_context(ctx.clone());
     let page = ctx.page;

@@ -189,6 +189,8 @@ pub struct AppCtx {
     pub error: Signal<Option<SharedString>>,
     /// 跨页预选项目（goto_project 写入；目标页读取后应清空/忽略）。
     pub pending_project: Signal<Option<i64>>,
+    /// 经费页上次所选项目（跨页保持=旧 App 受控 selectedProjectId 语义；不清空）。
+    pub fund_project: Signal<Option<i64>>,
 }
 
 pub fn ctx() -> AppCtx {
@@ -226,10 +228,13 @@ pub fn goto(page: PageId) {
     ctx().page.set(page);
 }
 
-/// 跳转到某页并预选项目（经费/进度/支出类页面消费 `pending_project`）。
+/// 跳转到某页并预选项目（经费/进度/支出类页面消费 `pending_project`；经费页同步记入 `fund_project`）。
 pub fn goto_project(page: PageId, project_id: i64) {
     let c = ctx();
     c.pending_project.set(Some(project_id));
+    if matches!(page, PageId::Fund) {
+        c.fund_project.set(Some(project_id));
+    }
     c.page.set(page);
 }
 
