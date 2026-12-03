@@ -852,7 +852,7 @@ impl Ctl {
             // 顶层：删除整个计划（按 name，级联 items）
             Kind::Plan => state::db().with_mut(|conn| {
                 budget_plan::delete_budget_plan(conn, &plan_name)
-                    .map_err(|e| format!("删除预算计划失败: {e}"))
+                    .map_err(|e| format!("删除预算计划失败：{e}"))
             }),
             // 条目：非标准类别行不入库，只删 UI（旧逻辑逐字）
             Kind::Item => match &cat_label {
@@ -864,7 +864,7 @@ impl Ctl {
                             label,
                             item_name.as_deref().unwrap_or_default(),
                         )
-                        .map_err(|e| format!("删除预算条目失败: {e}"))
+                        .map_err(|e| format!("删除预算条目失败：{e}"))
                     })
                 }
                 _ => Ok(()),
@@ -910,7 +910,7 @@ impl Ctl {
         let payload = assemble(&self.plans());
         let result = state::db().with_mut(|conn| {
             budget_plan::save_budget_plans(conn, &payload)
-                .map_err(|e| format!("保存预算编制失败: {e}"))
+                .map_err(|e| format!("保存预算编制失败：{e}"))
         });
         match result {
             Ok(()) => {
@@ -1172,6 +1172,7 @@ fn cell_input(
         .bg(move || theme().background.opacity(0.0))
         .text_color(move || theme().foreground)
         .border_color(move || theme().border.opacity(0.0))
+        .focus(|s| s.border_color(crate::ui::accent()))
         .hover(|s| {
             s.bg(move || crate::ui::field_bg())
                 .border_color(move || theme().border)
@@ -1250,6 +1251,7 @@ fn tree_row(row: ReadSignal<Row>, ctl: Ctl) -> AnyElement {
             })
         })
         .cursor_pointer()
+        .active(|s| s.opacity(crate::ui::PRESS_OPACITY))
         .on_press(move || ctl.select_row(row))
         .child(vec![
             // col0：箭头/占位 + 名称输入（计划行按有无子级加粗）

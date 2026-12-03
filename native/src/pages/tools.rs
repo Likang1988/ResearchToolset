@@ -627,6 +627,7 @@ fn node_row(item: ReadSignal<Node>, depth: usize, ctl: TreeCtl) -> AnyElement {
         .justify_center()
         .cursor_pointer()
         .hover(|s| s.text_color(ACCENT))
+        .active(|s| s.opacity(crate::ui::PRESS_OPACITY))
         .on_press(move || {
             ctl_sel.selected.set(Some(id));
             toggle_collapsed(&ctl_fold, id);
@@ -1063,6 +1064,7 @@ fn context_menu(ctl: TreeCtl) -> AnyElement {
                             .rounded(px(crate::ui::FIELD_RADIUS))
                             .cursor_pointer()
                             .hover(|s| s.bg(HOVER_BG))
+                            .active(|s| s.opacity(crate::ui::PRESS_OPACITY))
                             .on_press({
                                 let c = ctl.clone();
                                 move || {

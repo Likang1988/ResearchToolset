@@ -135,6 +135,8 @@ pub fn date_field(
             .rounded(px(FIELD_RADIUS))
             .border(px(1.0))
             .border_color(move || theme().input)
+            .focus(|s| s.border_color(crate::ui::accent()))
+            .cursor_pointer()
             .bg(crate::ui::field_bg())
             .when(width >= 0.0, |v| v.w(px(width)))
             .when(width < 0.0, |v| v.w_full().min_w(px(0.0)))
@@ -361,7 +363,7 @@ where
             let dis = dis.clone();
             move || dis()
         })
-        .opacity(move || if dis() { 0.5_f32 } else { 1.0_f32 })
+        .opacity(move || if dis() { DISABLED_OPACITY } else { 1.0_f32 })
         .cursor_pointer()
         .bg(move || match kind {
             Kind::Primary => accent(),
@@ -383,7 +385,7 @@ where
                 _ => hover_bg(),
             })
         })
-        .active(|s| s.opacity(0.85))
+        .active(|s| s.opacity(PRESS_OPACITY))
         .on_press(move || on())
         .child(
             text(label)
@@ -446,7 +448,7 @@ pub fn icon_btn(
             move || if dis() { 0.5_f32 } else { 1.0_f32 }
         })
         .hover(|s| s.bg(move || hover_bg()))
-        .active(|s| s.opacity(0.85))
+        .active(|s| s.opacity(PRESS_OPACITY))
         .on_press(move || {
             if !dis() {
                 on();

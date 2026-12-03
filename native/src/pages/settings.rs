@@ -561,6 +561,7 @@ fn expand_card(
                 .py(px(12.0))
                 .cursor_pointer()
                 .hover(|s| s.bg(move || crate::ui::hover_bg()))
+                .active(|s| s.opacity(crate::ui::PRESS_OPACITY))
                 .on_press(move || open.update(|v| *v = !*v))
                 .child(
                     text(title)
@@ -672,6 +673,7 @@ fn filter_field(
         .rounded(px(crate::ui::FIELD_RADIUS))
         .border(px(1.0))
         .border_color(move || theme().input)
+        .focus(|s| s.border_color(crate::ui::accent()))
         .bg(crate::ui::field_bg())
         .text_color(move || theme().foreground)
         .text_size(px(13.0))
@@ -713,6 +715,8 @@ fn facet_select(
                 .rounded(px(crate::ui::FIELD_RADIUS))
                 .border(px(1.0))
                 .border_color(move || theme().input)
+                .focus(|s| s.border_color(crate::ui::accent()))
+                .cursor_pointer()
                 .bg(crate::ui::field_bg())
                 .child(
                     text(move || sel.get())
@@ -1107,7 +1111,7 @@ pub fn Page() -> impl IntoElement {
                     .child(tbtn(
                         move || {
                             if ctl.db_busy.get() {
-                                SharedString::from("切换中...")
+                                SharedString::from("切换中…")
                             } else {
                                 SharedString::from("选择其他数据库文件…")
                             }
@@ -1526,6 +1530,7 @@ fn prune_dialog(ctl: Ctl) -> AnyElement {
                 .rounded(px(crate::ui::FIELD_RADIUS))
                 .border(px(1.0))
                 .border_color(move || theme().input)
+                .focus(|s| s.border_color(crate::ui::accent()))
                 .bg(crate::ui::field_bg())
                 .text_color(move || theme().foreground)
                 .text_size(px(13.0))

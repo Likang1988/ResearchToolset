@@ -382,6 +382,7 @@ fn field(
         .rounded(px(crate::ui::FIELD_RADIUS))
         .border(px(1.0))
         .border_color(move || theme().border)
+        .focus(|s| s.border_color(crate::ui::accent()))
         .text_color(move || theme().foreground)
         .bg(crate::ui::field_bg());
     if multiline {
@@ -421,6 +422,8 @@ fn sel_trigger(
         .rounded(px(crate::ui::FIELD_RADIUS))
         .border(px(1.0))
         .border_color(move || theme().border)
+        .focus(|s| s.border_color(crate::ui::accent()))
+        .cursor_pointer()
         .bg(crate::ui::field_bg());
     let v = match width {
         Some(w) => v.w(px(w)).flex_shrink_0(),
@@ -1736,6 +1739,7 @@ fn voucher_item(ctl: Ctl, label: &'static str, row: RowVm, action: &'static str)
         .rounded(px(crate::ui::FIELD_RADIUS))
         .cursor_pointer()
         .hover(|s| s.bg(move || crate::ui::hover_bg()))
+        .active(|s| s.opacity(crate::ui::PRESS_OPACITY))
         .on_press(move || {
             ctl.att_menu.set(-1);
             ctl.att_action(row.clone(), action);
@@ -2043,7 +2047,7 @@ fn form_dialog(ctl: Ctl) -> AnyElement {
             btn(
                 move || {
                     SharedString::from(if matches!(ctl.form.get_untracked(), Some(f) if f.submitting) {
-                        "保存中..."
+                        "保存中…"
                     } else {
                         "保存"
                     })

@@ -433,6 +433,7 @@ fn field(
         .rounded(px(crate::ui::FIELD_RADIUS))
         .border(px(1.0))
         .border_color(move || theme().border)
+        .focus(|s| s.border_color(crate::ui::accent()))
         .text_color(move || {
             if readonly() {
                 theme().muted_foreground
@@ -540,6 +541,8 @@ fn sel_trigger(
         .rounded(px(crate::ui::FIELD_RADIUS))
         .border(px(1.0))
         .border_color(move || theme().border)
+        .focus(|s| s.border_color(crate::ui::accent()))
+        .cursor_pointer()
         .bg(crate::ui::field_bg());
     let v = match width {
         Some(w) => v.w(px(w)).flex_shrink_0(),
@@ -1165,7 +1168,7 @@ impl Ctl {
             };
             match excel::export_outcomes_to_xlsx(&path, &rows) {
                 Ok(()) => self.info(format!("导出成功：{}", path.display())),
-                Err(e) => self.info(format!("导出失败：导出 Excel 失败: {e}")),
+                Err(e) => self.info(format!("导出失败：导出 Excel 失败：{e}")),
             }
         });
     }
@@ -1766,6 +1769,7 @@ fn attach_item(ctl: Ctl, label: &'static str, o: OutcomeVm, action: &'static str
         .rounded(px(crate::ui::FIELD_RADIUS))
         .cursor_pointer()
         .hover(|s| s.bg(move || crate::ui::hover_bg()))
+        .active(|s| s.opacity(crate::ui::PRESS_OPACITY))
         .on_press(move || ctl.attachment_action(o.clone(), action))
         .child(
             text(label)
@@ -1966,7 +1970,7 @@ fn form_dialog(ctl: Ctl) -> AnyElement {
             .into_element(),
             btn(
                 move || {
-                    SharedString::from(if busy_now(ctl) { "保存中..." } else { "保存" })
+                    SharedString::from(if busy_now(ctl) { "保存中…" } else { "保存" })
                 },
                 Kind::Primary,
                 form_busy(ctl),

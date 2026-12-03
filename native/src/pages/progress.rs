@@ -1197,7 +1197,7 @@ fn palette() -> Pal {
             head_line: color(th.border),
             head_text: color(th.muted_foreground),
             holy_head: color(th.muted).opacity(0.9),
-            holy_body: color(th.muted).opacity(0.35),
+            holy_body: color(th.muted).opacity(crate::ui::DISABLED_OPACITY),
             week_end: color(th.border),
             today: rgb(0xE06671).to_hsla(),
             dep: rgb(0x2F97C6).to_hsla(),
@@ -1988,6 +1988,7 @@ fn field(value: Signal<String>, placeholder: &'static str) -> impl IntoElement {
         .text_color(move || theme().foreground)
         .border(px(1.0))
         .border_color(move || theme().border)
+        .focus(|s| s.border_color(crate::ui::accent()))
         .rounded(px(crate::ui::FIELD_RADIUS))
 }
 
@@ -1997,6 +1998,7 @@ fn checkbox_row(label: &'static str, on: Signal<bool>) -> impl IntoElement {
         .items_center()
         .gap_2()
         .h(px(30.0))
+        .active(|s| s.opacity(crate::ui::PRESS_OPACITY))
         .on_press(move || on.update(|v| *v = !*v))
         .child(
             view()
@@ -2221,6 +2223,8 @@ fn sel_trigger(
         .rounded(px(crate::ui::FIELD_RADIUS))
         .border(px(1.0))
         .border_color(move || theme().border)
+        .focus(|s| s.border_color(crate::ui::accent()))
+        .cursor_pointer()
         .bg(crate::ui::field_bg());
     let v = match width {
         Some(w) => v.w(px(w)),

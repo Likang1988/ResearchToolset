@@ -3,7 +3,7 @@
 //! BudgetPieChart）逐条复刻。
 //!
 //! 骨架（自上而下，严格照旧页渲染条件）：
-//! 1. **工具栏**（支出子页激活时隐藏）：`经费预算` 标题 + 项目下拉（首项「请选择项目...」，
+//! 1. **工具栏**（支出子页激活时隐藏）：`经费预算` 标题 + 项目下拉（首项「请选择项目…」，
 //!    项文「财务编号 名称」）+ 右侧三键：添加预算(primary) / 编辑预算 / 删除预算(danger)。
 //! 2. 未选项目 → placeholder 卡「请选择一个项目以查看经费预算」；加载失败 → 红字。
 //! 3. **fund-split**：左 = 折叠树表（总预算行 + 各年度行，**默认折叠**，展开显 10 科目子项）；
@@ -766,6 +766,7 @@ fn field(
         .rounded(px(crate::ui::FIELD_RADIUS))
         .border(px(1.0))
         .border_color(move || theme().border)
+        .focus(|s| s.border_color(crate::ui::accent()))
         .text_color(move || {
             if readonly() {
                 theme().muted_foreground
@@ -964,6 +965,8 @@ fn sel_trigger(
         .rounded(px(crate::ui::FIELD_RADIUS))
         .border(px(1.0))
         .border_color(move || theme().border)
+        .focus(|s| s.border_color(crate::ui::accent()))
+        .cursor_pointer()
         .bg(crate::ui::field_bg());
     let v = match width {
         Some(w) => v.w(px(w)),
@@ -2233,9 +2236,9 @@ fn placeholder_card(msg: impl Into<SharedString>, red: bool) -> AnyElement {
 // ───────────────────────────── 工具栏（旧 .fund-toolbar） ─────────────────────────────
 
 fn fund_toolbar(ctl: Ctl) -> AnyElement {
-    // 旧下拉首项 = 「请选择项目...」（value=""，选中即清空）
+    // 旧下拉首项 = 「请选择项目…」（value=""，选中即清空）
     let items = move || {
-        let mut list = vec![SelectItem::new("", "请选择项目...")];
+        let mut list = vec![SelectItem::new("", "请选择项目…")];
         list.extend(
             ctl.projects
                 .get()
@@ -2272,7 +2275,7 @@ fn fund_toolbar(ctl: Ctl) -> AnyElement {
                                 ctl.project.get().map(|id| SharedString::from(id.to_string())),
                             )
                         })
-                        .placeholder("请选择项目...")
+                        .placeholder("请选择项目…")
                         .min_w(px(280.0))
                         .h(px(32.0))
                         .trigger(
@@ -2287,13 +2290,15 @@ fn fund_toolbar(ctl: Ctl) -> AnyElement {
                                 .rounded(px(crate::ui::FIELD_RADIUS))
                                 .border(px(1.0))
                                 .border_color(move || theme().border)
+                                .focus(|s| s.border_color(crate::ui::accent()))
+                                .cursor_pointer()
                                 .bg(crate::ui::field_bg())
                                 .child(
                                     text(move || {
                                         ctl.cur_project
                                             .get()
                                             .map(|p| p.option_label())
-                                            .unwrap_or_else(|| "请选择项目...".to_string())
+                                            .unwrap_or_else(|| "请选择项目…".to_string())
                                     })
                                     .text_size(px(13.0))
                                     .flex_1()
@@ -2489,6 +2494,7 @@ fn tree_parent_row(ctl: Ctl, node: NodeVm, is_total: bool, label: String) -> Any
             .border_b(px(1.0))
             .border_color(move || theme().border)
             .hover(|s| s.bg(move || crate::ui::hover_bg()))
+            .active(|s| s.opacity(crate::ui::PRESS_OPACITY))
             .on_press(move || ctl.select_node(id)),
         )
         // 展开的科目子项 = 父行的**兄弟**（旧 tbody 里父 tr 之后的 10 个 tr）：
@@ -3079,6 +3085,7 @@ fn menu_item(ctl: Ctl, label: &'static str, on: impl Fn() + 'static) -> AnyEleme
         .rounded(px(crate::ui::FIELD_RADIUS))
         .cursor_pointer()
         .hover(|s| s.bg(move || crate::ui::hover_bg()))
+        .active(|s| s.opacity(crate::ui::PRESS_OPACITY))
         .on_press(move || {
             ctl.export_menu.set(false);
             ctl.voucher_menu.set(-1);
@@ -3271,6 +3278,7 @@ fn voucher_btn(ctl: Ctl, id: i64, has_voucher: bool, missing: bool) -> AnyElemen
         .tooltip(crate::ui::tip(text(title)))
         .cursor_pointer()
         .hover(|s| s.bg(move || crate::ui::hover_bg()))
+        .active(|s| s.opacity(crate::ui::PRESS_OPACITY))
         .on_press(move || {
             let open = ctl.voucher_menu.get_untracked() == id;
             ctl.voucher_menu.set(if open { -1 } else { id });
@@ -3329,6 +3337,7 @@ fn voucher_item(ctl: Ctl, label: &'static str, e: ExpenseVm, action: &'static st
         .rounded(px(crate::ui::FIELD_RADIUS))
         .cursor_pointer()
         .hover(|s| s.bg(move || crate::ui::hover_bg()))
+        .active(|s| s.opacity(crate::ui::PRESS_OPACITY))
         .on_press(move || {
             ctl.voucher_menu.set(-1);
             ctl.voucher_action(e.clone(), action);
@@ -4034,7 +4043,7 @@ fn budget_dialog(ctl: Ctl) -> AnyElement {
             btn(
                 move || {
                     SharedString::from(if ctl.import_busy.get() {
-                        "加载中..."
+                        "加载中…"
                     } else {
                         "导入预算计划"
                     })
@@ -4056,7 +4065,7 @@ fn budget_dialog(ctl: Ctl) -> AnyElement {
     );
     footer.push(
         btn(
-            move || SharedString::from(if ctl.budget_busy() { "保存中..." } else { "保存" }),
+            move || SharedString::from(if ctl.budget_busy() { "保存中…" } else { "保存" }),
             Kind::Primary,
             move || ctl.budget_busy(),
             move || {
@@ -4278,7 +4287,7 @@ fn plan_dialog(ctl: Ctl) -> AnyElement {
                                 .and_then(|p| {
                                     p.plans.iter().find(|x| x.id == sel).map(|x| x.name.clone())
                                 })
-                                .unwrap_or_else(|| "请选择预算计划...".to_string())
+                                .unwrap_or_else(|| "请选择预算计划…".to_string())
                         },
                         None,
                         32.0,
@@ -4719,7 +4728,7 @@ fn expense_dialog(ctl: Ctl) -> AnyElement {
     );
     footer.push(
         btn(
-            move || SharedString::from(if ctl.expense_busy() { "保存中..." } else { "保存" }),
+            move || SharedString::from(if ctl.expense_busy() { "保存中…" } else { "保存" }),
             Kind::Primary,
             move || ctl.expense_busy(),
             move || {

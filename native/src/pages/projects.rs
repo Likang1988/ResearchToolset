@@ -388,6 +388,7 @@ fn filter_input(sig: Signal<String>, placeholder: &'static str, width: f32) -> i
         .rounded(px(crate::ui::FIELD_RADIUS))
         .border(px(1.0))
         .border_color(move || theme().input)
+        .focus(|s| s.border_color(crate::ui::accent()))
         .bg(crate::ui::field_bg())
         .text_color(move || theme().foreground)
         .text_size(px(13.0))
@@ -700,6 +701,8 @@ fn type_select(ctl: Ctl, projects: Rows) -> impl IntoElement {
                 .rounded(px(crate::ui::FIELD_RADIUS))
                 .border(px(1.0))
                 .border_color(move || theme().input)
+                .focus(|s| s.border_color(crate::ui::accent()))
+                .cursor_pointer()
                 .bg(crate::ui::field_bg())
                 .child(
                     text(move || sel.get())
@@ -834,6 +837,7 @@ fn row_node(ctl: Ctl, row: ReadSignal<RowVm>) -> AnyElement {
         .style_when(move || ctl.selected.get() == id, |s| {
             s.bg(move || crate::ui::row_selected())
         })
+        .active(|s| s.opacity(crate::ui::PRESS_OPACITY))
         .on_press(move || ctl.selected.set(id))
         .child(
             view()
@@ -918,6 +922,7 @@ fn overlays(ctl: Ctl, projects: Rows) -> AnyElement {
                                     .rounded(px(crate::ui::FIELD_RADIUS))
                                     .cursor_pointer()
                                     .hover(|s| s.bg(move || crate::ui::hover_bg()))
+                                    .active(|s| s.opacity(crate::ui::PRESS_OPACITY))
                                     .on_press({
                                         let ctl = ctl;
                                         let clip = text_.clone();
@@ -1056,7 +1061,8 @@ fn confirm_dialog(
                                 .rounded(px(crate::ui::FIELD_RADIUS))
                                 .cursor_pointer()
                                 .hover(|s| s.bg(move || crate::ui::hover_bg()))
-                                .disabled(move || busy_x())
+                                .disabled({ let __d = busy_x.clone(); move || __d() })
+                                .opacity({ let __f = busy_x.clone(); move || if __f() { crate::ui::DISABLED_OPACITY } else { 1.0_f32 } })
                                 .on_press({
                                     let f = on_cancel.clone();
                                     move || f()
@@ -1106,7 +1112,8 @@ fn confirm_dialog(
                                 .bg(move || theme().background)
                                 .cursor_pointer()
                                 .hover(|s| s.bg(move || crate::ui::hover_bg()))
-                                .disabled(move || busy_cancel())
+                                .disabled({ let __d = busy_cancel.clone(); move || __d() })
+                                .opacity({ let __f = busy_cancel.clone(); move || if __f() { crate::ui::DISABLED_OPACITY } else { 1.0_f32 } })
                                 .on_press({
                                     let f = on_cancel.clone();
                                     move || f()
@@ -1124,7 +1131,8 @@ fn confirm_dialog(
                                 .bg(move || theme().destructive)
                                 .cursor_pointer()
                                 .hover(|s| s.bg(move || theme().destructive.opacity(0.88)))
-                                .disabled(move || busy_ok())
+                                .disabled({ let __d = busy_ok.clone(); move || __d() })
+                                .opacity({ let __f = busy_ok.clone(); move || if __f() { crate::ui::DISABLED_OPACITY } else { 1.0_f32 } })
                                 .on_press({
                                     let f = on_ok.clone();
                                     move || f()
@@ -1132,7 +1140,7 @@ fn confirm_dialog(
                                 .child(
                                     text(move || {
                                         if busy_label() {
-                                            format!("{ok_label}中...")
+                                            format!("{ok_label}中…")
                                         } else {
                                             ok_label.to_string()
                                         }
@@ -1197,6 +1205,7 @@ fn form_dialog(ctl: Ctl) -> AnyElement {
                                 .cursor_pointer()
                                 .hover(|s| s.bg(move || crate::ui::hover_bg()))
                                 .disabled(move || ctl.form_saving.get())
+                                .opacity(move || if ctl.form_saving.get() { crate::ui::DISABLED_OPACITY } else { 1.0_f32 })
                                 .on_press(move || ctl.close_form())
                                 .child(
                                     text("×")
@@ -1281,6 +1290,7 @@ fn form_dialog(ctl: Ctl) -> AnyElement {
                                 .cursor_pointer()
                                 .hover(|s| s.bg(move || crate::ui::hover_bg()))
                                 .disabled(move || ctl.form_saving.get())
+                                .opacity(move || if ctl.form_saving.get() { crate::ui::DISABLED_OPACITY } else { 1.0_f32 })
                                 .on_press(move || ctl.close_form())
                                 .child(text("取消").text_size(px(13.0))),
                         )
@@ -1296,11 +1306,12 @@ fn form_dialog(ctl: Ctl) -> AnyElement {
                                 .cursor_pointer()
                                 .hover(|s| s.bg(move || crate::ui::accent().opacity(0.88)))
                                 .disabled(move || ctl.form_saving.get())
+                                .opacity(move || if ctl.form_saving.get() { crate::ui::DISABLED_OPACITY } else { 1.0_f32 })
                                 .on_press(move || ctl.save_form())
                                 .child(
                                     text(move || {
                                         if ctl.form_saving.get() {
-                                            "保存中..."
+                                            "保存中…"
                                         } else {
                                             "保存"
                                         }
@@ -1331,6 +1342,7 @@ fn form_field(label: &'static str, sig: Signal<String>, placeholder: &'static st
                 .rounded(px(crate::ui::FIELD_RADIUS))
                 .border(px(1.0))
                 .border_color(move || theme().input)
+                .focus(|s| s.border_color(crate::ui::accent()))
                 .bg(crate::ui::field_bg())
                 .text_color(move || theme().foreground)
                 .text_size(px(13.0)),

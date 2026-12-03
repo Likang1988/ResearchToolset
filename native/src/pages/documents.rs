@@ -72,6 +72,7 @@ fn text_box(placeholder: &'static str, sig: Signal<String>, width: f32) -> Input
         .rounded(px(crate::ui::FIELD_RADIUS))
         .border(px(1.0))
         .border_color(move || theme().input)
+        .focus(|s| s.border_color(crate::ui::accent()))
         .bg(crate::ui::field_bg())
         .text_color(move || theme().foreground)
 }
@@ -91,6 +92,7 @@ fn text_area(placeholder: &'static str, sig: Signal<String>, width: f32) -> Inpu
         .rounded(px(crate::ui::FIELD_RADIUS))
         .border(px(1.0))
         .border_color(move || theme().input)
+        .focus(|s| s.border_color(crate::ui::accent()))
         .bg(crate::ui::field_bg())
         .text_color(move || theme().foreground)
 }
@@ -137,6 +139,8 @@ fn enum_select(
                 .rounded(px(crate::ui::FIELD_RADIUS))
                 .border(px(1.0))
                 .border_color(move || theme().input)
+                .focus(|s| s.border_color(crate::ui::accent()))
+                .cursor_pointer()
                 .bg(crate::ui::field_bg())
                 .hover(|s| s.bg(move || crate::ui::hover_bg()))
                 .overflow_hidden()
@@ -251,7 +255,7 @@ fn menu_button(
         .rounded(px(crate::ui::FIELD_RADIUS))
         .items_center()
         .hover(|s| s.bg(move || crate::ui::hover_bg()))
-        .active(|s| s.opacity(0.8))
+        .active(|s| s.opacity(crate::ui::PRESS_OPACITY))
         .on_press(on_press)
         .child(
             text(label)
@@ -452,7 +456,7 @@ fn upload_attachment(ctx: Ctx, id: i64) {
         });
         match result {
             Ok(()) => state::refresh(),
-            Err(e) => state::report_error(format!("更新文档附件失败: {e}")),
+            Err(e) => state::report_error(format!("更新文档附件失败：{e}")),
         }
     });
 }
@@ -564,7 +568,7 @@ fn att_menu(ctx: Ctx) -> Vec<AnyElement> {
                                     "附件已保存",
                                     format!("{}", dest.to_string_lossy()),
                                 ),
-                                Err(e) => state::report_error(format!("保存附件失败: {e}")),
+                                Err(e) => state::report_error(format!("保存附件失败：{e}")),
                             }
                         });
                     })
@@ -593,7 +597,7 @@ fn att_menu(ctx: Ctx) -> Vec<AnyElement> {
                             move || {
                                 spawn(async move {
                                     if let Err(e) = attachments::delete_attachment(Path::new(&p)) {
-                                        state::report_error(format!("删除附件失败: {e}"));
+                                        state::report_error(format!("删除附件失败：{e}"));
                                         return;
                                     }
                                     let r = state::db().with(|c| {
@@ -602,7 +606,7 @@ fn att_menu(ctx: Ctx) -> Vec<AnyElement> {
                                     });
                                     match r {
                                         Ok(()) => state::refresh(),
-                                        Err(e) => state::report_error(format!("清除附件路径失败: {e}")),
+                                        Err(e) => state::report_error(format!("清除附件路径失败：{e}")),
                                     }
                                 });
                             },
@@ -774,7 +778,7 @@ fn delete_selected(ctx: Ctx) {
                         ctx.selected.set(Vec::new());
                         state::refresh();
                     }
-                    Err(e) => state::report_error(format!("删除文档失败: {e}")),
+                    Err(e) => state::report_error(format!("删除文档失败：{e}")),
                 }
             });
         },
@@ -811,13 +815,13 @@ fn export_excel(ctx: Ctx) {
         }) {
             Ok(docs) => docs,
             Err(e) => {
-                state::report_error(format!("查询文档失败: {e}"));
+                state::report_error(format!("查询文档失败：{e}"));
                 return;
             }
         };
         match excel::export_documents_to_xlsx(&path, &docs) {
             Ok(()) => show_alert("导出成功", path.to_string_lossy().into_owned()),
-            Err(e) => state::report_error(format!("导出失败: {e}")),
+            Err(e) => state::report_error(format!("导出失败：{e}")),
         }
     });
 }
@@ -854,7 +858,7 @@ fn export_attachments(ctx: Ctx) {
         };
         let base = dir.join(format!("文档附件_{code}"));
         if let Err(e) = std::fs::create_dir_all(&base) {
-            state::report_error(format!("导出附件失败: {e}"));
+            state::report_error(format!("导出附件失败：{e}"));
             return;
         }
         let mut count = 0_usize;
@@ -876,7 +880,7 @@ fn export_attachments(ctx: Ctx) {
             let mut counter = 1_u32;
             while dest.exists() {
                 if counter > 999 {
-                    state::report_error(format!("导出附件失败: {filename} 重名过多"));
+                    state::report_error(format!("导出附件失败：{filename} 重名过多"));
                     return;
                 }
                 let (b, ext) = match filename.rfind('.') {
@@ -889,7 +893,7 @@ fn export_attachments(ctx: Ctx) {
             match std::fs::copy(p, &dest) {
                 Ok(_) => count += 1,
                 Err(e) => {
-                    state::report_error(format!("导出附件失败: {e}"));
+                    state::report_error(format!("导出附件失败：{e}"));
                     return;
                 }
             }
@@ -1018,6 +1022,8 @@ fn project_select(ctx: Ctx) -> AnyElement {
                     .rounded(px(crate::ui::FIELD_RADIUS))
                     .border(px(1.0))
                     .border_color(move || theme().input)
+                    .focus(|s| s.border_color(crate::ui::accent()))
+                    .cursor_pointer()
                     .bg(crate::ui::field_bg())
                     .hover(|s| s.bg(move || crate::ui::hover_bg()))
                     .overflow_hidden()
