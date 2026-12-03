@@ -15,14 +15,12 @@
 //!
 //! NSH 0.7.2 约定：状态一律 `Signal`，只在组件体内创建，绝不在 `dynamic` 闭包内；
 //! 日志表 grid + px 轨道（宽用 `on_layout` 实测，表头/数据行共用同一模板串）；
-//! `select()` 自绘 `.trigger(...)`；日期条件用文本框 + `YYYY-MM-DD` 占位符。
+//! `select().popup_class(crate::ui::POPUP_CLASS)` 自绘 `.trigger(...)`；日期条件用文本框 + `YYYY-MM-DD` 占位符。
 
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use nsh_base::{
-    button, dialog, input, radio, radio_group, select, theme, SelectItem, SelectValue,
-};
+use nsh_base::{button, dialog, input, radio, radio_group, select, theme, SelectItem, SelectValue};
 use nsh_core::file_dialog::{FileFilter, OpenDialog};
 use nsh_core::prelude::*;
 use nsh_core::LineHeight;
@@ -737,7 +735,7 @@ fn facet_select(
     options: Signal<Vec<SharedString>>,
     width: f32,
 ) -> AnyElement {
-    select()
+    select().popup_class(crate::ui::POPUP_CLASS)
         .items(move || {
             let mut items = vec![SelectItem::new(all_title, all_title)];
             items.extend(options.get().into_iter().map(|o| SelectItem::new(o.clone(), o)));

@@ -24,7 +24,7 @@
 //! 与旧页的差异见 `.dsh-tmp/home-tools-checklist.md`（页眉图无资产 → 渐变横幅；
 //! 同步查询 → 无「正在加载主页数据…」瞬态；悬停阴影未画）。
 
-use nsh_base::{button, tooltip};
+use nsh_base::{button};
 use nsh_core::prelude::*;
 
 use research_toolset_core::services::home as home_svc;
@@ -235,7 +235,7 @@ fn header() -> AnyElement {
                 .absolute()
                 .right(px(16.0))
                 .top(px(16.0))
-                .tooltip(tooltip().child(text("刷新")))
+                .tooltip(crate::ui::tip(text("刷新")))
                 .child(
                     button()
                         .size(px(34.0))
@@ -343,7 +343,7 @@ fn overview_card(
         .hover(|s| s.border_color(move || ACCENT).shadow_sm())
         .active(|s| s.opacity(0.85))
         .cursor_pointer()
-        .tooltip(tooltip().child(text(tip)))
+        .tooltip(crate::ui::tip(text(tip)))
         .on_press(move || state::goto_project(target, project_id))
         .child(code_col(code, code_min_w))
         .child(v_divider())

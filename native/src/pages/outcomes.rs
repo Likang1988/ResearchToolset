@@ -15,17 +15,15 @@
 //!
 //! 表格皮：旧页是 `<table>`，这里用 **CSS grid 行 + px 轨道**复刻（表头与数据行共用同一
 //! template 字符串；弹性列 = `on_layout` 实测宽按 min-width 权重现算，不用 1fr/minmax）。
-//! `select()` 一律自绘触发器；定高按钮 `.flex_row().items_center().justify_center()`；
-//! tooltip 一律 `nsh_base::tooltip().child(text(..))`。
+//! `select().popup_class(crate::ui::POPUP_CLASS)` 一律自绘触发器；定高按钮 `.flex_row().items_center().justify_center()`；
+//! tooltip 一律 `nsh_base::crate::ui::tip(text(..))`。
 //!
 //! 与旧页的已知差异：见清单第 9 节。
 
 use std::path::{Path, PathBuf};
 
 use chrono::Local;
-use nsh_base::{
-    alert_dialog, button, dialog, input, select, theme, tooltip, SelectItem, SelectValue,
-};
+use nsh_base::{alert_dialog, button, dialog, input, select, theme, SelectItem, SelectValue};
 use nsh_core::file_dialog::{FileFilter, OpenDialog, SaveDialog};
 use nsh_core::prelude::*;
 use research_toolset_core::attachments::{AttachmentContext, AttachmentKind};
@@ -1462,7 +1460,7 @@ fn toolbar(ctl: Ctl) -> AnyElement {
                 .text_color(move || theme().foreground),
         )
         .child(
-            select()
+            select().popup_class(crate::ui::POPUP_CLASS)
                 .items(items)
                 .value(move || {
                     SelectValue::Controlled(
@@ -1559,7 +1557,7 @@ fn filter_bar(ctl: Ctl) -> AnyElement {
         )
         .child(sub_label("类型:"))
         .child(
-            select()
+            select().popup_class(crate::ui::POPUP_CLASS)
                 .items(type_items)
                 .value(move || {
                     SelectValue::Controlled(Some(SharedString::from(ctl.f_type.get())))
@@ -1575,7 +1573,7 @@ fn filter_bar(ctl: Ctl) -> AnyElement {
         )
         .child(sub_label("状态:"))
         .child(
-            select()
+            select().popup_class(crate::ui::POPUP_CLASS)
                 .items(status_items)
                 .value(move || {
                     SelectValue::Controlled(Some(SharedString::from(ctl.f_status.get())))
@@ -1758,7 +1756,7 @@ fn attach_btn(ctl: Ctl, id: i64, has: bool, missing: bool) -> AnyElement {
             }
         })
         .bg(move || theme().background)
-        .tooltip(tooltip().child(text(title)))
+        .tooltip(crate::ui::tip(text(title)))
         .cursor_pointer()
         .hover(|s| s.bg(move || theme().muted.opacity(0.5)))
         .on_press(move || {
@@ -1892,7 +1890,7 @@ fn form_dialog(ctl: Ctl) -> AnyElement {
                         .map(|t| SelectItem::new(*t, *t))
                         .collect::<Vec<_>>()
                 };
-                select()
+                select().popup_class(crate::ui::POPUP_CLASS)
                     .items(items)
                     .value(move || {
                         SelectValue::Controlled(Some(SharedString::from(
@@ -1922,7 +1920,7 @@ fn form_dialog(ctl: Ctl) -> AnyElement {
                         .map(|s| SelectItem::new(*s, *s))
                         .collect::<Vec<_>>()
                 };
-                select()
+                select().popup_class(crate::ui::POPUP_CLASS)
                     .items(items)
                     .value(move || {
                         SelectValue::Controlled(Some(SharedString::from(

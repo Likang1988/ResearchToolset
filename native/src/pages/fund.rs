@@ -23,9 +23,7 @@
 //!
 //! 已知偏离旧页：支出表「凭证附件」列旧版可拖分隔线改宽，这里固定 80px。
 
-use nsh_base::{
-    alert_dialog, button, dialog, input, select, theme, tooltip, SelectItem, SelectValue,
-};
+use nsh_base::{alert_dialog, button, dialog, input, select, theme, SelectItem, SelectValue};
 use nsh_core::canvas::{CanvasTextAlign, CanvasTextBaseline};
 use nsh_core::file_dialog::{FileFilter, OpenDialog, SaveDialog};
 use nsh_core::prelude::*;
@@ -736,7 +734,7 @@ fn icon_btn(
         .items_center()
         .justify_center()
         .rounded(px(4.0))
-        .tooltip(tooltip().child(text(tip)))
+        .tooltip(crate::ui::tip(text(tip)))
         .cursor_pointer()
         .bg({
             let active = active.clone();
@@ -2356,7 +2354,7 @@ fn fund_toolbar(ctl: Ctl) -> AnyElement {
                         .text_color(move || theme().foreground),
                 )
                 .child(
-                    select()
+                    select().popup_class(crate::ui::POPUP_CLASS)
                         .items(items)
                         .value(move || {
                             SelectValue::Controlled(
@@ -2604,7 +2602,7 @@ fn toggle_arrow(ctl: Ctl, id: i64) -> AnyElement {
         .items_center()
         .justify_center()
         .rounded(px(4.0))
-        .tooltip(tooltip().child(text(move || if ctl.is_expanded(id) { "折叠" } else { "展开" })))
+        .tooltip(crate::ui::tip(text(move || if ctl.is_expanded(id) { "折叠" } else { "展开" })))
         .cursor_pointer()
         .hover(|s| s.bg(move || theme().muted))
         .on_press(move || ctl.toggle_expand(id))
@@ -2669,7 +2667,7 @@ fn tree_children(ctl: Ctl, node: NodeVm) -> Vec<AnyElement> {
                 TREE_COLS,
                 32.0,
             )
-            .tooltip(tooltip().child(text("点击查看该科目支出明细")))
+            .tooltip(crate::ui::tip(text("点击查看该科目支出明细")))
             .cursor_pointer()
             .hover(|s| s.bg(move || theme().accent))
             .on_press(move || {
@@ -3075,7 +3073,7 @@ fn sub_filter(ctl: Ctl) -> AnyElement {
         .border_color(move || theme().border)
         .child(sub_label("费用类别:"))
         .child(
-            select()
+            select().popup_class(crate::ui::POPUP_CLASS)
                 .items(items)
                 .value(move || SelectValue::Controlled(Some(SharedString::from(ctl.f_cat.get()))))
                 .trigger(sel_trigger(move || ctl.f_cat.get(), Some(110.0), 28.0))
@@ -3203,7 +3201,7 @@ fn sort_head(ctl: Ctl, key: SortKey, right: bool, last: bool) -> AnyElement {
         .border_color(move || theme().border)
         .when(last, |v| v.border_r(px(0.0)))
         .cursor_pointer()
-        .tooltip(tooltip().child(text("点击排序")))
+        .tooltip(crate::ui::tip(text("点击排序")))
         .on_press(move || ctl.toggle_sort(key))
         .child(
             text(move || {
@@ -3356,7 +3354,7 @@ fn voucher_btn(ctl: Ctl, id: i64, has_voucher: bool, missing: bool) -> AnyElemen
         .items_center()
         .justify_center()
         .rounded(px(4.0))
-        .tooltip(tooltip().child(text(title)))
+        .tooltip(crate::ui::tip(text(title)))
         .cursor_pointer()
         .hover(|s| s.bg(move || theme().accent))
         .on_press(move || {
@@ -4348,7 +4346,7 @@ fn plan_dialog(ctl: Ctl) -> AnyElement {
                     .text_color(move || theme().foreground),
             )
             .child(
-                select()
+                select().popup_class(crate::ui::POPUP_CLASS)
                     .items(items)
                     .value(move || {
                         SelectValue::Controlled(
@@ -4700,7 +4698,7 @@ fn expense_dialog(ctl: Ctl) -> AnyElement {
                         .map(|c| SelectItem::new(c.label(), c.label()))
                         .collect::<Vec<_>>()
                 };
-                select()
+                select().popup_class(crate::ui::POPUP_CLASS)
                     .items(items)
                     .value(move || {
                         SelectValue::Controlled(Some(SharedString::from(

@@ -167,5 +167,13 @@ target 目录有并发锁（别的 agent 同时在跑时输出 `Blocking waiting
 - ✅ **图标颜色跟随主题/选中态**：不要 `fill_color(硬编码)`，用 `.fill_style_from_view(SvgPaint::CurrentColor)`（`stroke` 同理）+ 视图 `.text_color(闭包)`：`SvgPaint` 从 **`nsh_core::SvgPaint`** 根路径导出（`nsh_core::style` 模块是私有的，`use nsh_core::style::SvgPaint` 报 E0603）。现成封装：`native/src/icons.rs`（由 `.dsh-tmp\mk_icons.py` 从 `old-src/icons.tsx`+`Sidebar.tsx` 自动抽取生成，含 `<circle>`→双圆弧 path 的转换）。
 - ⚠️ `.when(cond, |v| …)` 是 `FluentBuilder`（prelude）里的方法，View 可用；但 **`.pl(px(12.0))` 这种定长参数在部分上下文会撞上「expected function, found {float}」**（E0618，因为该处 `.pl()` 的重载按 `impl IntoReactive` 解析）→ 写成 `.pl(move || px(12.0))` 闭包形式即可。
 - ⚠️ **`.tooltip()` 只在 `View` 上存在**，`ButtonElement` 没有该方法（并行 agent 实测 E0599）→ 要么把 tooltip 挂到按钮的外层 `view()`，要么用 `.hover()` 自绘提示。
-- 并行多 agent 同改一页文件时的构建口径：`cargo check --message-format short 2>&1 | Select-String 'pages/自己的文件.rs'` 只判自己文件的诊断；别人文件的报错一律不碰（本轮实际出现 `Hsla: From<u32>`、`LineCap`、`Vec<AnyElement>` 的 clone bound 等，均由各自 owner 收敛）。
+## 实测补充（浮层透明 bug 收官 · 2026-12-03 早）
+
+- ⚠️⚠️ **纯 Rust 组件模式下 NSH 的浮层默认全透明**：`select()` 的弹层、`tooltip()` 的气泡（同类 overlay 同理）都不带默认底色，会和底下的表格叠成一片（用户实拍：经费页项目下拉、侧栏折叠提示）。每个浮层必须显式给皮：
+  - select：串 `.popup_class(crate::ui::POPUP_CLASS)`，`POPUP_CLASS = "bg-popover text-popover-foreground border shadow-md"`。class 字符串由 nsh-core 的 tailwind 子集解析（`tailwind/utilities.rs`），`bg-popover` 等直接取 theme token；nsh-base 自测里也用 `.popup_class("bg-black …")`，路子正。
+  - tooltip：`TooltipProps` 只有 `starting_class`/`ending_class`，气泡本体就是 tooltip 元素自身 → 统一走 `crate::ui::tip(child)`（内部 = `tooltip().child(view().bg(theme().popover) … .child(child))`）。
+  - 两处皮都在 `ui.rs`，全站已批量替换（20 处 tooltip、19 处 select；脚本 `.dsh-tmp\patch_overlay_skin.py` + 清导入 `.dsh-tmp\clean_tooltip_import.py`）。验收：经费页下拉不透明 ✓、侧栏 tooltip 气泡不透明 ✓。
+- ⚠️ **SendInput 自动化脚本**：down/up 不带 `MOUSEEVENTF_MOVE` → 点击位置只取当前游标，必须先 `SetCursorPos`（脚本进程要 DPI-aware）；只 `SetCursorPos` 不产生 `WM_MOUSEMOVE`，NSH 的 hover/tooltip 不触发 → 悬停脚本要补发一次 `MOUSEEVENTF_MOVE`(0x0001)。见 `.dsh-tmp\click1.ps1`、`.dsh-tmp\hover1.ps1`。
+- ✅ **进度页 `9月 10月 …` 已上屏**：前一日显示英文月名是 cargo「假 Finished」造成的旧产物，不是代码问题。
+
 

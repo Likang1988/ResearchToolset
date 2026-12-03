@@ -1,6 +1,6 @@
 //! ResearchToolset · Native Shell 壳：根组件、侧栏导航与页面装配。
 
-use nsh_base::{button, theme, tooltip};
+use nsh_base::{button, theme};
 use nsh_core::element::desktop::window as app_window;
 use nsh_core::prelude::*;
 
@@ -187,7 +187,7 @@ fn nav_item(page: Signal<PageId>, collapsed: bool, item: PageId) -> View {
         // + `title={item.label}`（折叠时才出提示）
         row = row
             .justify_center()
-            .tooltip(tooltip().child(text(item.label()).text_size(px(NAV_FONT))));
+            .tooltip(crate::ui::tip(text(item.label()).text_size(px(NAV_FONT))));
     } else {
         // 旧 `.nav-item{padding:8px 12px}`：图标 x = 段内衬 6 + 12 = 18pt
         row = row.px(px(12.0)).child(
@@ -224,7 +224,7 @@ fn collapse_btn(collapsed: Signal<bool>, is_collapsed: bool) -> View {
         .bg(AdaptiveColor::TRANSPARENT)
         .hover(|s| s.bg(move || side_hover()))
         .on_press(move || collapsed.set(!collapsed.get()))
-        .tooltip(tooltip().child(
+        .tooltip(crate::ui::tip(
             text(if is_collapsed { "展开侧边栏" } else { "折叠侧边栏" }).text_size(px(NAV_FONT)),
         ))
         .child(icons::icon(

@@ -14,10 +14,7 @@
 use std::path::{Path, PathBuf};
 
 use chrono::Local;
-use nsh_base::{
-    alert_dialog, button, dialog as nsh_dialog, input, select, theme, tooltip, SelectEntry,
-    SelectItem,
-};
+use nsh_base::{alert_dialog, button, dialog as nsh_dialog, input, select, theme, SelectEntry, SelectItem};
 use nsh_core::file_dialog::{FileFilter, OpenDialog, SaveDialog};
 use nsh_core::prelude::*;
 
@@ -106,7 +103,7 @@ fn enum_select(
     a11y: &'static str,
 ) -> impl IntoElement {
     let sel_items: Vec<SelectItem> = items.iter().map(|t| SelectItem::new(*t, *t)).collect();
-    select()
+    select().popup_class(crate::ui::POPUP_CLASS)
         .items(sel_items)
         .value(move || {
             let s: SharedString = sig.get().into();
@@ -932,7 +929,7 @@ fn attach_cell(row: &DocRow, ctx: Ctx) -> View {
         .w(px(96.0))
         .flex_shrink(0.0)
         .items_center()
-        .tooltip(tooltip().child(text(tip)))
+        .tooltip(crate::ui::tip(text(tip)))
         .child(
             button()
                 .px_2()
@@ -982,7 +979,7 @@ fn project_select(ctx: Ctx) -> AnyElement {
                 .map(|(_, t)| t.clone())
                 .unwrap_or_else(|| "全部文档".to_string())
         };
-        select()
+        select().popup_class(crate::ui::POPUP_CLASS)
             .items(sel_items)
             .value(move || {
                 let s: SharedString = ctx.project_choice.get().to_string().into();

@@ -31,9 +31,7 @@
 use std::path::{Path, PathBuf};
 
 use chrono::Local;
-use nsh_base::{
-    alert_dialog, button, dialog, input, select, theme, tooltip, SelectItem, SelectValue,
-};
+use nsh_base::{alert_dialog, button, dialog, input, select, theme, SelectItem, SelectValue};
 use nsh_core::canvas::LineCap;
 use nsh_core::file_dialog::{FileFilter, OpenDialog, SaveDialog};
 use nsh_core::prelude::*;
@@ -534,7 +532,7 @@ fn enum_select(
     on: impl Fn(String) + 'static,
 ) -> AnyElement {
     let trig_w = width;
-    let sel = select()
+    let sel = select().popup_class(crate::ui::POPUP_CLASS)
         .items(items)
         .value({
             let value = value.clone();
@@ -1694,7 +1692,7 @@ fn voucher_btn(ctl: Ctl, row: RowVm) -> AnyElement {
         .items_center()
         .justify_center()
         .rounded(px(4.0))
-        .tooltip(tooltip().child(text(tip.to_string())))
+        .tooltip(crate::ui::tip(text(tip.to_string())))
         .cursor_pointer()
         .border(px(1.0))
         .border_color(move || {
@@ -1978,7 +1976,7 @@ fn att_field(ctl: Ctl) -> AnyElement {
                             .min_w(px(0.0))
                             .max_w(px(220.0))
                             .overflow_hidden()
-                            .tooltip(tooltip().child(text(label.clone())))
+                            .tooltip(crate::ui::tip(text(label.clone())))
                             .child(
                                 text(label.clone())
                                     .truncate()

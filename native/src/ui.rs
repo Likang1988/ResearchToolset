@@ -2,8 +2,32 @@
 //!
 //! NSH 的基础组件是无样式皮层，样式在本模块统一——改一处全站生效。
 
-use nsh_base::{button, theme};
+use nsh_base::{button, theme, tooltip, TooltipElement};
 use nsh_core::prelude::*;
+
+/// 浮层（select 弹层 / tooltip 气泡）的统一 class。
+///
+/// ⚠️ 纯 Rust 组件模式下 NSH 的浮层**没有任何默认底色**：不给 class 就是透明的，
+/// 会和下面的表格叠在一起（实测：经费页项目下拉、侧栏折叠提示）。
+/// class 字符串由 nsh-core 的 tailwind 子集解析（`bg-popover` 等取 theme token）；
+/// 所有 `select()` 一律串上 `.popup_class(crate::ui::POPUP_CLASS)`。
+pub const POPUP_CLASS: &str = "bg-popover text-popover-foreground border shadow-md";
+
+/// 不透明气泡提示：`tooltip()` 本体就是气泡（无默认皮），这里统一补上
+/// popover 底 / 前景 / 1px 边框 / 6px 圆角 / 内衬，调用方只给内容。
+pub fn tip(content: impl IntoElement) -> TooltipElement {
+    tooltip().child(
+        view()
+            .bg(move || theme().popover)
+            .text_color(move || theme().popover_foreground)
+            .border_b(px(1.0))
+            .border_color(move || theme().border)
+            .rounded(px(6.0))
+            .px_2()
+            .py_1()
+            .child(content),
+    )
+}
 
 /// 内容区卡片：card 底、1px 边框、theme 圆角。
 pub fn card() -> View {

@@ -710,7 +710,7 @@ fn filter_bar(ctl: Ctl, projects: Rows) -> impl IntoElement {
 /// 类别下拉：全部类别 + 数据去重（自由文本，无固定常量）。
 fn type_select(ctl: Ctl, projects: Rows) -> impl IntoElement {
     let sel = ctl.filter_type;
-    select()
+    select().popup_class(crate::ui::POPUP_CLASS)
         .items(move || {
             let mut items = vec![SelectItem::new("全部类别", "全部类别")];
             let mut seen: Vec<String> = Vec::new();

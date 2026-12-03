@@ -40,9 +40,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use chrono::{Datelike, Local, NaiveDate, Utc, Weekday};
-use nsh_base::{
-    alert_dialog, button, dialog, input, select, theme, tooltip, SelectItem, SelectValue,
-};
+use nsh_base::{alert_dialog, button, dialog, input, select, theme, SelectItem, SelectValue};
 use nsh_core::canvas::{CanvasTextAlign, CanvasTextBaseline};
 use nsh_core::file_dialog::{FileFilter, OpenDialog, SaveDialog};
 use nsh_core::prelude::*;
@@ -1072,12 +1070,12 @@ fn head_cell(label: &'static str, tip: Option<&'static str>, al: Al, last: bool)
     .font_weight(FontWeight::BOLD)
     .text_color(rgb(0x333333).to_hsla());
     let box_ = cell(vec![if label == "^" {
-        tooltip().child(t).into_element()
+        crate::ui::tip(t).into_element()
     } else {
         t.into_element()
     }], al, 2.0, last);
     let box_ = if let Some(tip) = tip {
-        box_.tooltip(tooltip().child(text(tip.to_string()).text_size(px(12.0))))
+        box_.tooltip(crate::ui::tip(text(tip.to_string()).text_size(px(12.0))))
     } else {
         box_
     };
@@ -2149,7 +2147,7 @@ fn select_status(status: Signal<String>) -> AnyElement {
             .map(|(k, n, _)| SelectItem::new(*k, *n))
             .collect::<Vec<_>>()
     };
-    select()
+    select().popup_class(crate::ui::POPUP_CLASS)
         .items(items)
         .value(move || SelectValue::Controlled(Some(SharedString::from(status.get()))))
         .trigger(sel_trigger(
@@ -2220,7 +2218,7 @@ fn gbtn(
         .flex_shrink(0.0)
         .opacity(if enabled { 1.0 } else { 0.35 })
         .hover(|s| s.bg(rgb(0x00000014).to_hsla()))
-        .tooltip(tooltip().child(text(title.to_string()).text_size(px(12.0))))
+        .tooltip(crate::ui::tip(text(title.to_string()).text_size(px(12.0))))
         .when(enabled, |v| v.on_press(move || on()))
         .child(
             text(glyph)
@@ -2254,7 +2252,7 @@ fn gbtn_svg(title: &'static str, kind: u8, on: Rc<dyn Fn()>) -> AnyElement {
         .justify_center()
         .flex_shrink(0.0)
         .hover(|s| s.bg(rgb(0x00000014).to_hsla()))
-        .tooltip(tooltip().child(text(title.to_string()).text_size(px(12.0))))
+        .tooltip(crate::ui::tip(text(title.to_string()).text_size(px(12.0))))
         .on_press(move || on())
         .child(
             canvas(move || paint_glyph(kind))
@@ -2356,7 +2354,7 @@ fn gbtn_split(title: &'static str, mode: u8, on: Rc<dyn Fn()>) -> AnyElement {
         .justify_center()
         .flex_shrink(0.0)
         .hover(|s| s.bg(rgb(0x00000014).to_hsla()))
-        .tooltip(tooltip().child(text(title.to_string()).text_size(px(12.0))))
+        .tooltip(crate::ui::tip(text(title.to_string()).text_size(px(12.0))))
         .on_press(move || on())
         .child(
             view()
@@ -2456,7 +2454,7 @@ fn status_box(
                             .bg(rgb(*hex).to_hsla())
                             .border(px(if sel { 2.0 } else { 0.0 }))
                             .border_color(rgb(0x666666).to_hsla())
-                            .tooltip(tooltip().child(text(n.to_string()).text_size(px(12.0))))
+                            .tooltip(crate::ui::tip(text(n.to_string()).text_size(px(12.0))))
                             .on_press(move || {
                                 dd.set_status(&idd, &k);
                                 menu.set(None);
@@ -3744,7 +3742,7 @@ fn project_select(
             .map(|(_, n)| n)
             .unwrap_or_else(|| "暂无项目".into())
     };
-    select()
+    select().popup_class(crate::ui::POPUP_CLASS)
         .items(items)
         .value(move || {
             SelectValue::Controlled(pid.get().map(|id| SharedString::from(id.to_string())))
