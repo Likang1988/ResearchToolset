@@ -34,11 +34,13 @@ ResearchToolset/
 ├── native/                   # NSH 壳（本项目 UI）
 │   ├── nsh.json              # NSH 工程清单（root=App，纯 Rust 模板）
 │   ├── NOTES-API.md          # NSH Rust API 速查/陷阱集（并行开发沉淀）
+│   ├── build.rs              # 把 assets/app.ico 编成 .res 打进 exe（RT_ICON+RT_GROUP_ICON，零外部工具）
+│   ├── assets/app.ico        # 程序图标（旧 src-tauri/icons/icon.ico）
 │   └── src/
-│       ├── main.rs           # 入口（run_app，1320×860）
-│       ├── lib.rs            # 根组件：侧栏导航 + 页面装配 + 错误横幅 + 启动主题/起始页钩子
+│       ├── main.rs           # 入口（run_app：1320×860、AUMID、运行时图标）
+│       ├── lib.rs            # 根组件：窗口标题/尺寸 + 侧栏导航 + 页面装配 + 错误横幅 + 启动主题/起始页钩子
 │       ├── state.rs          # DbState 单例（便携/源码双路径+last_db.txt）+ AppCtx 信号协议
-│       ├── ui.rs             # 共享积木（卡片/页头/按钮/徽章/表单行/空状态）
+│       ├── ui.rs             # 共享积木（卡片/页头/**全站唯一按钮皮**/下拉弹层皮/徽章/表单行/空状态）
 │       ├── assets_home.rs    # 主页横幅图（旧 public/header.png 缩至 1850 宽转 data: URI 构建期嵌入，生成脚本 .dsh-tmp/mk_header.py）
 │       └── pages/            # 10 页（home/projects/fund/progress/documents/outcomes/activity/budgeting/tools/settings）
 ├── database/                 # 开发环境数据库（迁移自动执行；nsh_theme.txt 持久化外观）

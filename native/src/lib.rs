@@ -386,6 +386,22 @@ fn start_page() -> PageId {
     }
 }
 
+/// 窗口标题：逐字对齐旧 `src-tauri/tauri.conf.json → app.windows[0].title`。
+///
+/// ⚠️ 必须在**这里**（`window()` 元素的 `.title(...)`）给：纯 Rust 模式下平台先用
+/// `AppOptions.title` 建窗，随后本元素把属性 diff 下发（`shell.rs:571 SetWindowTextW`），
+/// 只给 AppOptions 会被 diff 里的空标题清掉（实测 GetWindowText 返回空串）；
+/// 走 `Root::main_window(...)` 虽然也能设标题，但平台会改按声明的 default_size +
+/// 根布局固有最小尺寸开窗（实测 client 1320×860 pt → 1444×1136 pt，同值也拉不回），
+/// 首屏尺寸就偏离旧版了。
+pub const WINDOW_TITLE: &str = "科研工具集";
+
+/// 首屏内容尺寸（点）：壳一直用它，`window()` 元素与 `AppOptions.size` 必须同值 ——
+/// 只要窗口元素下发了任何属性（比如标题），平台就改按「声明的尺寸 + 根布局固有尺寸」开窗，
+/// `AppOptions.size` 不再说话（实测少给这一条，client 从 1320×860 pt 变成 1444×1136 pt）。
+pub const WINDOW_W: f32 = 1320.0;
+pub const WINDOW_H: f32 = 860.0;
+
 /// 根组件。
 #[component]
 pub fn App() -> impl IntoElement {
@@ -421,5 +437,9 @@ pub fn App() -> impl IntoElement {
             )
             .into_element(),
     };
-    app_window().id("main").content(content)
+    app_window()
+        .id("main")
+        .title(WINDOW_TITLE)
+        .default_size(nsh_core::geometry::Size::new(px(WINDOW_W), px(WINDOW_H)))
+        .content(content)
 }
