@@ -2,9 +2,11 @@
 //!
 //! NSH 的基础组件是无样式皮层，样式在本模块统一——改一处全站生效。
 
-use nsh_base::{button, theme, tooltip, TooltipElement};
+use chrono::NaiveDate;
+use nsh_base::{
+    button, date_picker, theme, tooltip, DatePickerValue, DateTime, PickedDate, TooltipElement,
+};
 use nsh_core::prelude::*;
-
 /// 浮层（select 弹层 / tooltip 气泡）的统一 class。
 ///
 /// ⚠️ 纯 Rust 组件模式下 NSH 的浮层**没有任何默认底色**：不给 class 就是透明的，
@@ -26,6 +28,141 @@ pub fn tip(content: impl IntoElement) -> TooltipElement {
             .px_2()
             .py_1()
             .child(content),
+    )
+}
+
+/// 解析 `YYYY-MM-DD`（容错 `/`），失败 None。
+pub fn parse_ymd(s: &str) -> Option<NaiveDate> {
+    NaiveDate::parse_from_str(s.trim().replace('/', "-").as_str(), "%Y-%m-%d").ok()
+}
+
+/// 弹层日历的中文星期名（`first_day_of_week` 默认 0=周日，与旧页 date.js 同）。
+const WEEKDAYS_ZH: [&str; 7] = ["日", "一", "二", "三", "四", "五", "六"];
+
+/// 日历弹层皮 class 串（`Calendar` 完全无自身样式，分部 class 给齐才成月历）。
+///
+/// 日历本体定宽 280；行=星期头+5 周（weekdays 行+5 周=6 行，flex-1 均分）；
+/// 格=7 列 flex-1（≈40px）+ h-9；`selected:`=primary 底白字，`data-outside:`（上下月
+/// 尾巴）40% 透明。类名用连字符（`flex-1`/`gap-2`，nsh tailwind 子集语法）。
+const CAL_ROW: &str = "flex-1";
+const CAL_ITEM: &str = "flex-1 h-9 justify-center items-center rounded-md selected:bg-primary selected:text-primary-foreground data-outside:opacity-40 disabled:opacity-40";
+
+/// 日期输入：日历弹层（nsh_base DatePicker），取代旧 `<input type="date">`。
+///
+/// 受控：`get`/`set` 走 `YYYY-MM-DD` 字符串（与旧页 input 值同格式，core 层零改动）；
+/// 空串=未选（占位灰字）。`width < 0` → `w_full`（跟随父格，表单用）；
+/// 弹层串上 POPUP_CLASS + 全套日历皮（纯 Rust 模式浮层/日历**都没有默认样式**）。
+/// `on_set` 在每次选/清后回调（设置页筛选即时重查用，无则传 `||{}`）。
+pub fn date_field(
+    get: impl Fn() -> String + Clone + 'static,
+    set: impl Fn(String) + Clone + 'static,
+    placeholder: &'static str,
+    height: f32,
+    width: f32,
+    on_set: impl Fn() + 'static,
+) -> AnyElement {
+    use nsh_base::{CalendarEntry, CalendarItemKind};
+    let dp = date_picker()
+        .value({
+            let get = get.clone();
+            move || {
+                match parse_ymd(&get()) {
+                    Some(d) => DatePickerValue::Controlled(DateTime::from(d)),
+                    None => DatePickerValue::Controlled(DateTime::default()),
+                }
+            }
+        })
+        .date_format(Some(SharedString::from("%Y-%m-%d")))
+        .popup_class(POPUP_CLASS)
+        .cleanable(true)
+        // —— 日历皮：Calendar 无默认样式，分部 class + 中文 render_item 给齐 —— //
+        .content_class(Some(SharedString::from("gap-2")))
+        .calendar_class(Some(SharedString::from("flex-col w-[20rem] gap-1")))
+        .header_class(Some(SharedString::from("h-9 px-2 items-center")))
+        .body_class(Some(SharedString::from("gap-2")))
+        .month_class(Some(SharedString::from("flex-col flex-1")))
+        .row_class(Some(SharedString::from(CAL_ROW)))
+        .item_class(Some(SharedString::from(CAL_ITEM)))
+        .render_item(|e: &CalendarEntry| {
+            let label: SharedString = match e.kind {
+                CalendarItemKind::Previous => "‹".into(),
+                CalendarItemKind::Next => "›".into(),
+                CalendarItemKind::Weekday => WEEKDAYS_ZH[e.value as usize & 7].into(),
+                CalendarItemKind::MonthToggle => format!("{}年{}月", e.year, e.month).into(),
+                CalendarItemKind::YearToggle => "".into(),
+                CalendarItemKind::Month => format!("{}月", e.value).into(),
+                CalendarItemKind::Year => e.value.to_string().into(),
+                CalendarItemKind::Day => e.value.to_string().into(),
+            };
+            view().child(text(label)).into_element()
+        });
+    dp.trigger(
+        view()
+            .h(px(height))
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .px_2()
+            .flex_shrink(0.0)
+            .rounded(move || theme().radius)
+            .border(px(1.0))
+            .border_color(move || theme().input)
+            .bg(move || theme().background)
+            .when(width >= 0.0, |v| v.w(px(width)))
+            .when(width < 0.0, |v| v.w_full().min_w(px(0.0)))
+            .child(
+                text({
+                    let get = get.clone();
+                    move || {
+                        let s = get();
+                        if s.is_empty() {
+                            placeholder.to_string()
+                        } else {
+                            s
+                        }
+                    }
+                })
+                .text_size(px(13.0))
+                .flex_1()
+                .min_w(px(0.0))
+                .text_color({
+                    let get = get.clone();
+                    move || {
+                        if get().is_empty() {
+                            theme().muted_foreground
+                        } else {
+                            theme().foreground
+                        }
+                    }
+                }),
+            )
+            .child(
+                text("▾")
+                    .text_size(px(11.0))
+                    .text_color(move || theme().muted_foreground),
+            ),
+    )
+    .on_change(move |p: &PickedDate| {
+        let s = match p.value.start() {
+            Some(dt) => dt.format("%Y-%m-%d").to_string(),
+            None => String::new(),
+        };
+        set(s);
+        on_set();
+    })
+    .into_element()
+}
+
+/// [`date_field`] 的 Signal 简形（28 高、定宽，筛选行用）。
+pub fn date_input(sig: Signal<String>, placeholder: &'static str, width: f32) -> AnyElement {
+    date_field(
+        move || sig.get(),
+        move |v| sig.set(v),
+        placeholder,
+        28.0,
+        width,
+        || {},
     )
 }
 

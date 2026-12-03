@@ -1637,12 +1637,13 @@ fn filter_bar(ctl: Ctl) -> AnyElement {
             view()
                 .w(px(112.0))
                 .flex_shrink_0()
-                .child(field(
+                .child(crate::ui::date_field(
                     move || ctl.f_start.get(),
                     move |v| ctl.f_start.set(v),
                     "YYYY-MM-DD",
-                    false,
                     28.0,
+                    -1.0,
+                    || {},
                 )),
         )
         .child(text("至").text_size(px(FS_LABEL)).flex_shrink_0().text_color(move || theme().foreground))
@@ -1650,12 +1651,13 @@ fn filter_bar(ctl: Ctl) -> AnyElement {
             view()
                 .w(px(112.0))
                 .flex_shrink_0()
-                .child(field(
+                .child(crate::ui::date_field(
                     move || ctl.f_end.get(),
                     move |v| ctl.f_end.set(v),
                     "YYYY-MM-DD",
-                    false,
                     28.0,
+                    -1.0,
+                    || {},
                 )),
         )
         .child(btn_str("重置筛选", Kind::Filter, || false, move || {
@@ -2073,7 +2075,7 @@ fn form_dialog(ctl: Ctl) -> AnyElement {
                         .min_w(px(0.0))
                         .child(f_row(
                             "开始日期",
-                            field(g(ctl, |f| f.start_date.clone()), s(ctl, |f, v| f.start_date = v), "YYYY-MM-DD", false, 30.0),
+                            crate::ui::date_field(g(ctl, |f| f.start_date.clone()), s(ctl, |f, v| f.start_date = v), "YYYY-MM-DD", 30.0, -1.0, || {}),
                         )),
                 )
                 .child(
@@ -2082,7 +2084,7 @@ fn form_dialog(ctl: Ctl) -> AnyElement {
                         .min_w(px(0.0))
                         .child(f_row(
                             "结束日期",
-                            field(g(ctl, |f| f.end_date.clone()), s(ctl, |f, v| f.end_date = v), "YYYY-MM-DD", false, 30.0),
+                            crate::ui::date_field(g(ctl, |f| f.end_date.clone()), s(ctl, |f, v| f.end_date = v), "YYYY-MM-DD", 30.0, -1.0, || {}),
                         )),
                 ),
         )

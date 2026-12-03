@@ -3102,14 +3102,14 @@ fn sub_filter(ctl: Ctl) -> AnyElement {
             view()
                 .w(px(120.0))
                 .flex_shrink_0()
-                .child(field(move || ctl.f_start.get(), move |v| ctl.f_start.set(v), "YYYY-MM-DD", false, || false)),
+                .child(crate::ui::date_field(move || ctl.f_start.get(), move |v| ctl.f_start.set(v), "YYYY-MM-DD", 30.0, -1.0, || {})),
         )
         .child(sub_label("至"))
         .child(
             view()
                 .w(px(120.0))
                 .flex_shrink_0()
-                .child(field(move || ctl.f_end.get(), move |v| ctl.f_end.set(v), "YYYY-MM-DD", false, || false)),
+                .child(crate::ui::date_field(move || ctl.f_end.get(), move |v| ctl.f_end.set(v), "YYYY-MM-DD", 30.0, -1.0, || {})),
         )
         .child(sub_label("关键词:"))
         .child(
@@ -4761,12 +4761,13 @@ fn expense_dialog(ctl: Ctl) -> AnyElement {
         ))
         .child(f_row(
             "报账日期 *",
-            field(
+            crate::ui::date_field(
                 move || ctl.expense_str(|f| f.date.clone()),
                 move |v| ctl.set_expense(|f, x| f.date = x, v),
                 "YYYY-MM-DD",
-                false,
-                || false,
+                30.0,
+                -1.0,
+                || {},
             ),
         ))
         .child(f_row(

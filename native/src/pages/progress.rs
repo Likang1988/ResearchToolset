@@ -2080,7 +2080,25 @@ fn task_dialog(form: Form, draft: Draft, rev: Signal<u64>, tick: Signal<u64>, st
                             .flex_row()
                             .items_center()
                             .gap_2()
-                            .child(view().flex_1().min_w(px(0.0)).child(field(f.start.clone(), "YYYY-MM-DD")))
+                            .child(
+                                view()
+                                    .flex_1()
+                                    .min_w(px(0.0))
+                                    .child(crate::ui::date_field(
+                                        {
+                                            let s = f.start.clone();
+                                            move || s.get()
+                                        },
+                                        {
+                                            let s = f.start.clone();
+                                            move |v| s.set(v)
+                                        },
+                                        "YYYY-MM-DD",
+                                        30.0,
+                                        -1.0,
+                                        || {},
+                                    )),
+                            )
                             .child(checkbox_row("里程碑", f.sm.clone())),
                     ))
                     .child(form_row(
@@ -2089,7 +2107,25 @@ fn task_dialog(form: Form, draft: Draft, rev: Signal<u64>, tick: Signal<u64>, st
                             .flex_row()
                             .items_center()
                             .gap_2()
-                            .child(view().flex_1().min_w(px(0.0)).child(field(f.end.clone(), "YYYY-MM-DD")))
+                            .child(
+                                view()
+                                    .flex_1()
+                                    .min_w(px(0.0))
+                                    .child(crate::ui::date_field(
+                                        {
+                                            let s = f.end.clone();
+                                            move || s.get()
+                                        },
+                                        {
+                                            let s = f.end.clone();
+                                            move |v| s.set(v)
+                                        },
+                                        "YYYY-MM-DD",
+                                        30.0,
+                                        -1.0,
+                                        || {},
+                                    )),
+                            )
                             .child(checkbox_row("里程碑", f.em.clone())),
                     ))
                     .child(form_row("工期(天)", field(f.dur.clone(), "")))

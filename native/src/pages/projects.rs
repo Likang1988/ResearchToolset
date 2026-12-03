@@ -683,9 +683,9 @@ fn filter_bar(ctl: Ctl, projects: Rows) -> impl IntoElement {
         .child(label_text("类别:"))
         .child(type_select(ctl, projects))
         .child(label_text("开始日期:"))
-        .child(filter_input(ctl.start, "YYYY-MM-DD", 112.0))
+        .child(crate::ui::date_input(ctl.start, "YYYY-MM-DD", 112.0))
         .child(label_text("至"))
-        .child(filter_input(ctl.end, "YYYY-MM-DD", 112.0))
+        .child(crate::ui::date_input(ctl.end, "YYYY-MM-DD", 112.0))
         .child(tbtn("重置筛选", "default", || false, {
             let ctl = ctl;
             let projects = projects;
@@ -1290,8 +1290,8 @@ fn form_dialog(ctl: Ctl) -> AnyElement {
                             view()
                                 .flex_row()
                                 .gap_3()
-                                .child(form_field("开始日期", ctl.f_start, "YYYY-MM-DD"))
-                                .child(form_field("结束日期", ctl.f_end, "YYYY-MM-DD")),
+                                .child(form_date("开始日期", ctl.f_start))
+                                .child(form_date("结束日期", ctl.f_end)),
                         )
                         .child(
                             view()
@@ -1378,5 +1378,23 @@ fn form_field(label: &'static str, sig: Signal<String>, placeholder: &'static st
                 .text_color(move || theme().foreground)
                 .text_size(px(13.0)),
         )
+        .into_element()
+}
+
+/// 表单日期行（旧 `input type="date"` → 日历弹层，见 `ui::date_field`）。
+fn form_date(label: &'static str, sig: Signal<String>) -> AnyElement {
+    view()
+        .flex_1()
+        .min_w(px(0.0))
+        .gap_1()
+        .child(label_text(label))
+        .child(crate::ui::date_field(
+            move || sig.get(),
+            move |v| sig.set(v),
+            "YYYY-MM-DD",
+            30.0,
+            -1.0,
+            || {},
+        ))
         .into_element()
 }

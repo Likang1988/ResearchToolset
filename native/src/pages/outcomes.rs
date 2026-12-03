@@ -1592,14 +1592,13 @@ fn filter_bar(ctl: Ctl) -> AnyElement {
             view()
                 .w(px(120.0))
                 .flex_shrink_0()
-                .child(field(
+                .child(crate::ui::date_field(
                     move || ctl.f_start.get(),
                     move |v| ctl.f_start.set(v),
                     "YYYY-MM-DD",
                     28.0,
-                    13.0,
-                    false,
-                    || false,
+                    -1.0,
+                    || {},
                 )),
         )
         .child(plain_label("至"))
@@ -1607,14 +1606,13 @@ fn filter_bar(ctl: Ctl) -> AnyElement {
             view()
                 .w(px(120.0))
                 .flex_shrink_0()
-                .child(field(
+                .child(crate::ui::date_field(
                     move || ctl.f_end.get(),
                     move |v| ctl.f_end.set(v),
                     "YYYY-MM-DD",
                     28.0,
-                    13.0,
-                    false,
-                    || false,
+                    -1.0,
+                    || {},
                 )),
         )
         .child(btn_str("重置筛选", Kind::Normal, || false, move || {
@@ -1955,26 +1953,24 @@ fn form_dialog(ctl: Ctl) -> AnyElement {
         ))
         .child(f_row(
             "投稿/申请日期",
-            field(
+            crate::ui::date_field(
                 move || ctl.form_str(|f| f.submit_date.clone()),
                 move |v| ctl.update_form(|f| f.submit_date = v),
                 "YYYY-MM-DD",
                 30.0,
-                12.0,
-                false,
-                move || false,
+                -1.0,
+                || {},
             ),
         ))
         .child(f_row(
             "发表/授权日期",
-            field(
+            crate::ui::date_field(
                 move || ctl.form_str(|f| f.publish_date.clone()),
                 move |v| ctl.update_form(|f| f.publish_date = v),
                 "YYYY-MM-DD",
                 30.0,
-                12.0,
-                false,
-                move || false,
+                -1.0,
+                || {},
             ),
         ))
         .child(f_row(

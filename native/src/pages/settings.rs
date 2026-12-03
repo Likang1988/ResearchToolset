@@ -1334,33 +1334,9 @@ fn logs_body(ctl: Ctl) -> AnyElement {
                 },
             ))
             .child(sub_label("时间:"))
-            .child(filter_field(
-                move || ctl.f_start.get(),
-                {
-                    let ctl = ctl;
-                    move |v: &str| ctl.f_start.set(v.to_string())
-                },
-                "YYYY-MM-DD",
-                120.0,
-                {
-                    let ctl = ctl;
-                    move || ctl.commit_keyword()
-                },
-            ))
+            .child(crate::ui::date_input(ctl.f_start, "YYYY-MM-DD", 120.0))
             .child(sub_label("至"))
-            .child(filter_field(
-                move || ctl.f_end.get(),
-                {
-                    let ctl = ctl;
-                    move |v: &str| ctl.f_end.set(v.to_string())
-                },
-                "YYYY-MM-DD",
-                120.0,
-                {
-                    let ctl = ctl;
-                    move || ctl.commit_keyword()
-                },
-            ))
+            .child(crate::ui::date_input(ctl.f_end, "YYYY-MM-DD", 120.0))
             .child(tbtn("重置", Kind::Normal, || false, {
                 let ctl = ctl;
                 move || ctl.reset_filters()
