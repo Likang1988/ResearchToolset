@@ -116,8 +116,7 @@ fn enum_select(
         })
         .accessibility_label(a11y)
         .offset(px(4.0))
-        .popup_class("max-h-80 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-md")
-        .item_class("rounded-md px-2 py-1.5 text-sm focus:bg-accent selected:font-medium")
+        .item_class(crate::ui::ITEM_CLASS)
         .render_item(|item: &SelectEntry| {
             view()
                 .flex_row()
@@ -995,8 +994,7 @@ fn project_select(ctx: Ctx) -> AnyElement {
             })
             .accessibility_label("项目筛选")
             .offset(px(4.0))
-            .popup_class("max-h-80 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-md")
-            .item_class("rounded-md px-2 py-1.5 text-sm focus:bg-accent selected:font-medium")
+            .item_class(crate::ui::ITEM_CLASS)
             .render_item(|item: &SelectEntry| {
                 view()
                     .flex_row()

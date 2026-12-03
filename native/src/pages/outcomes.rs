@@ -1464,6 +1464,9 @@ fn toolbar(ctl: Ctl) -> AnyElement {
         )
         .child(
             select().popup_class(crate::ui::POPUP_CLASS)
+                .item_class(crate::ui::ITEM_CLASS)
+                .render_item(|i: &nsh_base::SelectEntry| crate::ui::sel_item(i))
+                .offset(px(4.0))
                 .items(items)
                 .value(move || {
                     SelectValue::Controlled(
@@ -1561,6 +1564,9 @@ fn filter_bar(ctl: Ctl) -> AnyElement {
         .child(sub_label("类型:"))
         .child(
             select().popup_class(crate::ui::POPUP_CLASS)
+                .item_class(crate::ui::ITEM_CLASS)
+                .render_item(|i: &nsh_base::SelectEntry| crate::ui::sel_item(i))
+                .offset(px(4.0))
                 .items(type_items)
                 .value(move || {
                     SelectValue::Controlled(Some(SharedString::from(ctl.f_type.get())))
@@ -1577,6 +1583,9 @@ fn filter_bar(ctl: Ctl) -> AnyElement {
         .child(sub_label("状态:"))
         .child(
             select().popup_class(crate::ui::POPUP_CLASS)
+                .item_class(crate::ui::ITEM_CLASS)
+                .render_item(|i: &nsh_base::SelectEntry| crate::ui::sel_item(i))
+                .offset(px(4.0))
                 .items(status_items)
                 .value(move || {
                     SelectValue::Controlled(Some(SharedString::from(ctl.f_status.get())))
@@ -1892,6 +1901,9 @@ fn form_dialog(ctl: Ctl) -> AnyElement {
                         .collect::<Vec<_>>()
                 };
                 select().popup_class(crate::ui::POPUP_CLASS)
+                    .item_class(crate::ui::ITEM_CLASS)
+                    .render_item(|i: &nsh_base::SelectEntry| crate::ui::sel_item(i))
+                    .offset(px(4.0))
                     .items(items)
                     .value(move || {
                         SelectValue::Controlled(Some(SharedString::from(
@@ -1922,6 +1934,9 @@ fn form_dialog(ctl: Ctl) -> AnyElement {
                         .collect::<Vec<_>>()
                 };
                 select().popup_class(crate::ui::POPUP_CLASS)
+                    .item_class(crate::ui::ITEM_CLASS)
+                    .render_item(|i: &nsh_base::SelectEntry| crate::ui::sel_item(i))
+                    .offset(px(4.0))
                     .items(items)
                     .value(move || {
                         SelectValue::Controlled(Some(SharedString::from(

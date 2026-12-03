@@ -2185,6 +2185,9 @@ fn select_status(status: Signal<String>) -> AnyElement {
             .collect::<Vec<_>>()
     };
     select().popup_class(crate::ui::POPUP_CLASS)
+        .item_class(crate::ui::ITEM_CLASS)
+        .render_item(|i: &nsh_base::SelectEntry| crate::ui::sel_item(i))
+        .offset(px(4.0))
         .items(items)
         .value(move || SelectValue::Controlled(Some(SharedString::from(status.get()))))
         .trigger(sel_trigger(
@@ -3710,6 +3713,9 @@ fn project_select(
             .unwrap_or_else(|| "暂无项目".into())
     };
     select().popup_class(crate::ui::POPUP_CLASS)
+        .item_class(crate::ui::ITEM_CLASS)
+        .render_item(|i: &nsh_base::SelectEntry| crate::ui::sel_item(i))
+        .offset(px(4.0))
         .items(items)
         .value(move || {
             SelectValue::Controlled(pid.get().map(|id| SharedString::from(id.to_string())))

@@ -533,6 +533,9 @@ fn enum_select(
 ) -> AnyElement {
     let trig_w = width;
     let sel = select().popup_class(crate::ui::POPUP_CLASS)
+        .item_class(crate::ui::ITEM_CLASS)
+        .render_item(|i: &nsh_base::SelectEntry| crate::ui::sel_item(i))
+        .offset(px(4.0))
         .items(items)
         .value({
             let value = value.clone();
@@ -547,7 +550,6 @@ fn enum_select(
             height,
         ))
         .h(px(height))
-        .popup_class("max-h-80 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-md")
         .on_change(move |next: &Option<SharedString>| {
             if let Some(v) = next {
                 on(v.to_string());

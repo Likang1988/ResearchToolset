@@ -2362,6 +2362,9 @@ fn fund_toolbar(ctl: Ctl) -> AnyElement {
                 )
                 .child(
                     select().popup_class(crate::ui::POPUP_CLASS)
+                        .item_class(crate::ui::ITEM_CLASS)
+                        .render_item(|i: &nsh_base::SelectEntry| crate::ui::sel_item(i))
+                        .offset(px(4.0))
                         .items(items)
                         .value(move || {
                             SelectValue::Controlled(
@@ -3081,6 +3084,9 @@ fn sub_filter(ctl: Ctl) -> AnyElement {
         .child(sub_label("费用类别:"))
         .child(
             select().popup_class(crate::ui::POPUP_CLASS)
+                .item_class(crate::ui::ITEM_CLASS)
+                .render_item(|i: &nsh_base::SelectEntry| crate::ui::sel_item(i))
+                .offset(px(4.0))
                 .items(items)
                 .value(move || SelectValue::Controlled(Some(SharedString::from(ctl.f_cat.get()))))
                 .trigger(sel_trigger(move || ctl.f_cat.get(), Some(110.0), 28.0))
@@ -4354,6 +4360,9 @@ fn plan_dialog(ctl: Ctl) -> AnyElement {
             )
             .child(
                 select().popup_class(crate::ui::POPUP_CLASS)
+                    .item_class(crate::ui::ITEM_CLASS)
+                    .render_item(|i: &nsh_base::SelectEntry| crate::ui::sel_item(i))
+                    .offset(px(4.0))
                     .items(items)
                     .value(move || {
                         SelectValue::Controlled(
@@ -4706,6 +4715,9 @@ fn expense_dialog(ctl: Ctl) -> AnyElement {
                         .collect::<Vec<_>>()
                 };
                 select().popup_class(crate::ui::POPUP_CLASS)
+                    .item_class(crate::ui::ITEM_CLASS)
+                    .render_item(|i: &nsh_base::SelectEntry| crate::ui::sel_item(i))
+                    .offset(px(4.0))
                     .items(items)
                     .value(move || {
                         SelectValue::Controlled(Some(SharedString::from(

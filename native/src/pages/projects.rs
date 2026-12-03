@@ -711,6 +711,8 @@ fn filter_bar(ctl: Ctl, projects: Rows) -> impl IntoElement {
 fn type_select(ctl: Ctl, projects: Rows) -> impl IntoElement {
     let sel = ctl.filter_type;
     select().popup_class(crate::ui::POPUP_CLASS)
+        .render_item(|i: &nsh_base::SelectEntry| crate::ui::sel_item(i))
+        .offset(px(4.0))
         .items(move || {
             let mut items = vec![SelectItem::new("全部类别", "全部类别")];
             let mut seen: Vec<String> = Vec::new();
@@ -757,8 +759,7 @@ fn type_select(ctl: Ctl, projects: Rows) -> impl IntoElement {
                         .text_color(move || theme().muted_foreground),
                 ),
         )
-        .popup_class("max-h-80 min-w-[150px] overflow-y-auto rounded-lg border border-border bg-popover p-1 shadow-md")
-        .item_class("rounded-md px-2 py-1.5 text-sm focus:bg-accent selected:font-medium")
+        .item_class(crate::ui::ITEM_CLASS)
 }
 
 fn placeholder_card(msg: &'static str) -> AnyElement {

@@ -230,3 +230,15 @@ target 目录有并发锁（别的 agent 同时在跑时输出 `Blocking waiting
 - 🧪 **验收方法（可复用）**：`.dsh-tmp\split-drag.ps1 -X1 -Y -X2 -Phase press|move|release|nowheelmove|hover` 分进程驱动（鼠标按键态是系统全局的，所以能分步，中间插截图）；`.dsh-tmp\bar_x.py <png> <y> [minx] [maxx]` 在截图某一行上找分界条（实测分界条 = 9 物理 px：fill #EE、两边 #CE/#C3，hover 态降到 #D4/#B8/#AE，近灰判据 165≤v≤240）→ 输出 `BAR_X=`。实测链：按 1428 → 截图 BAR_X=1428（**不跳**）→ 拖 +172 → BAR_X=1600（**跟手**）→ 松手 → 1600 → 无键再移 210 → **仍 1600**（不粘）。
 - ⚠️ **本会话 `GetCursorInfo` 一律 `ERROR_INVALID_PARAMETER(87)`**（`cbSize` 试 32/24/20/16、DPI-aware 前后都试；`SetCursorPos`/`GetCursorPos` 正常）→ 光标形状没法机器断言，按源码链（上条）+ 用户肉眼验收。要截图带光标也不行：GDI `CopyFromScreen` 不含光标层。
 - ⚠️ 脚本两个新坑：① `.dsh-tmp\*.ps1` **注释也别写中文**——PS 5.1 按 ANSI 读无 BOM 文件，中文注释的字节会把后面的 `@'` here-string 判成脚本正文（报 "A 'using' statement must appear before any other statements"）；工具类脚本一律 ASCII 注释。② C# 里 `(IntPtr)-4` 编译不过，负数转换必须 `((IntPtr)(-4))`。
+
+## 实测补充（下拉弹层全站统一 · 2026-12-03 晚）
+
+- 用户对比两张实拍：项目文档页的下拉是「圆角卡片 + 条目有内衬/间距 + 悬停灰底 + 13px 字」，进度页的是「黑框、无圆角、条目挤成一坨、字大一号」→ 指示「都按项目文档页那样来」。
+- **一致性由三件组成，缺一件就不一样**（`select()` 是无皮组件，弹层/行/条目文字都得给）：
+  1. `popup_class` —— 弹层容器。旧的 `POPUP_CLASS = "bg-popover text-popover-foreground border shadow-md"` 里那个**裸 `border` 就是黑框的来源**（tailwind 的 `border` 不带颜色 = 当前色），也没有 `rounded-lg` 和 `p-1`；正解（= 文档页原来那份）`"max-h-80 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-md"`。
+  2. `item_class` —— 行的内衬/圆角/悬停底：`"rounded-md px-2 py-1.5 text-sm focus:bg-accent selected:font-medium"`。缺它 = 条目没内衬、没悬停高亮（源码：`select.rs:314` 说明 `focus:` 是「指针或键盘在它上面」）。
+  3. `render_item` —— 不给则走默认行渲染（`select.rs:355` "without it a row shows the item's title"），字号取 `item_style`，比参考页大一号；统一走新增的 `ui::sel_item()`（13px 文本 + `px_2` + `py(6)`）。
+- 落地：`ui.rs` 里 `POPUP_CLASS` 改成上面那份、新增 `ITEM_CLASS` / `sel_item()`；19 处 `select()` 全部补齐三件 + `.offset(px(4.0))`（弹层与触发器留 4px 缝，同文档页），删掉各页手抄的第二处 `.popup_class("…")` 字面量与 `item_class("…")` 字面量。脚本 `.dsh-tmp\unify_select.py`（幂等，可在新增下拉后复跑）。
+- ⚠️ **日期弹层不复用 `POPUP_CLASS`**：`max-h-80`(=320px) 会把约 340px 高的月历截掉一角，`p-1` 又与日历自带内衬叠成双份 → 单列 `DATE_POPUP_CLASS`（去掉这两项，保留 `rounded-lg border-border bg-popover shadow-md`）。`ui::date_field` 已改用它。
+- 验收（实拍同一区域，三页一致）：文档页类型下拉 `.dsh-tmp\s-docs2-crop.png`（基准）、进度页项目下拉 `.dsh-tmp\s-prog-open-crop.png`（此前是黑框那页）、经费页项目下拉 `.dsh-tmp\s-fund-open-crop.png`（此前是透明压表格那页）。
+- ⚠️ **projects 页那条 `.popup_class("max-h-80 min-w-[150px] overflow-y-auto …")` 的 `min-w-[150px]` 被统一掉了**：弹层宽 = max(触发器宽, 内容宽)，该触发器本就 150px，视觉无差；若日后出现「弹层比触发器窄」再单点补 `.list_class`/`popup_style`。

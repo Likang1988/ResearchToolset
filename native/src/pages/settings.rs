@@ -736,6 +736,8 @@ fn facet_select(
     width: f32,
 ) -> AnyElement {
     select().popup_class(crate::ui::POPUP_CLASS)
+        .render_item(|i: &nsh_base::SelectEntry| crate::ui::sel_item(i))
+        .offset(px(4.0))
         .items(move || {
             let mut items = vec![SelectItem::new(all_title, all_title)];
             items.extend(options.get().into_iter().map(|o| SelectItem::new(o.clone(), o)));
@@ -776,7 +778,7 @@ fn facet_select(
                         .text_color(move || theme().muted_foreground),
                 ),
         )
-        .item_class("rounded-md px-2 py-1.5 text-sm focus:bg-accent selected:font-medium")
+        .item_class(crate::ui::ITEM_CLASS)
         .into_element()
 }
 

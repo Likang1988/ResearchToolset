@@ -13,7 +13,32 @@ use nsh_core::prelude::*;
 /// 会和下面的表格叠在一起（实测：经费页项目下拉、侧栏折叠提示）。
 /// class 字符串由 nsh-core 的 tailwind 子集解析（`bg-popover` 等取 theme token）；
 /// 所有 `select()` 一律串上 `.popup_class(crate::ui::POPUP_CLASS)`。
-pub const POPUP_CLASS: &str = "bg-popover text-popover-foreground border shadow-md";
+///
+/// 全站以**项目文档页**的下拉为准（用户 2026-12-03 指示「下拉选框各个界面不一致，都按项目文档页那样来」）：
+/// `rounded-lg` + `border-border`（不是裸 `border`，裸的会渲染成黑框）+ `p-1` 内衬 + `shadow-md`。
+/// 光有 popup_class 还不够一致 —— 行内衬/字号/圆角/悬停底色在 `ITEM_CLASS` + `sel_item()`，
+/// 三者必须成对出现，缺 item_class 的下拉就是「挤成一坨、字大、无悬停高亮」那副样子。
+pub const POPUP_CLASS: &str =
+    "max-h-80 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-md";
+
+/// select 弹层每一行的 class（`focus:`=悬停/键盘高亮，`selected:`=选中项）。
+pub const ITEM_CLASS: &str = "rounded-md px-2 py-1.5 text-sm focus:bg-accent selected:font-medium";
+
+/// 日期弹层 class。**不套用 POPUP_CLASS**：`max-h-80`(320px) 会把约 340px 的月历截掉一角，
+/// `p-1` 又和日历自带的内衬叠成双份留白。
+pub const DATE_POPUP_CLASS: &str =
+    "rounded-lg border border-border bg-popover text-popover-foreground shadow-md";
+
+/// select 条目自绘（全站唯一实现，配 `ITEM_CLASS` 用）：单行 13px 文本、左右 8px、上下 6px。
+/// 不给 `render_item` 时默认行按 `item_style` 的字号画（比参考页大一号），所以每一处都要给。
+pub fn sel_item(item: &nsh_base::SelectEntry) -> View {
+    view()
+        .flex_row()
+        .items_center()
+        .px_2()
+        .py(px(6.0))
+        .child(text(item.title.clone()).text_size(px(13.0)))
+}
 
 /// 不透明气泡提示：`tooltip()` 本体就是气泡（无默认皮），这里统一补上
 /// popover 底 / 前景 / 1px 边框 / 6px 圆角 / 内衬，调用方只给内容。
@@ -73,7 +98,7 @@ pub fn date_field(
             }
         })
         .date_format(Some(SharedString::from("%Y-%m-%d")))
-        .popup_class(POPUP_CLASS)
+        .popup_class(DATE_POPUP_CLASS)
         .cleanable(true)
         // —— 日历皮：Calendar 无默认样式，分部 class + 中文 render_item 给齐 —— //
         .content_class(Some(SharedString::from("gap-2")))
