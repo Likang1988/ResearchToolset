@@ -1073,15 +1073,15 @@ fn form_dialog(ctl: Ctl) -> AnyElement {
                 view()
                     .flex_row()
                     .gap(px(16.0))
-                    .child(form_field("项目名称 *", ctl.f_name, ""))
-                    .child(form_field("财务编号", ctl.f_code, "")),
+                    .child(form_field("项目名称 *", ctl.f_name, "", ctl))
+                    .child(form_field("财务编号", ctl.f_code, "", ctl)),
             )
             .child(
                 view()
                     .flex_row()
                     .gap(px(16.0))
-                    .child(form_field("项目编号", ctl.f_pcode, ""))
-                    .child(form_field("项目类别", ctl.f_type, "")),
+                    .child(form_field("项目编号", ctl.f_pcode, "", ctl))
+                    .child(form_field("项目类别", ctl.f_type, "", ctl)),
             )
             .child(
                 view()
@@ -1094,8 +1094,8 @@ fn form_dialog(ctl: Ctl) -> AnyElement {
                 view()
                     .flex_row()
                     .gap(px(16.0))
-                    .child(form_field("总经费 (万元)", ctl.f_budget, ""))
-                    .child(form_field("负责人", ctl.f_director, "")),
+                    .child(form_field("总经费 (万元)", ctl.f_budget, "", ctl))
+                    .child(form_field("负责人", ctl.f_director, "", ctl)),
             ),
         vec![
             crate::ui::btn_str("取消", crate::ui::Kind::Normal, move || ctl.form_saving.get(), move || ctl.close_form()),
@@ -1109,7 +1109,12 @@ fn form_dialog(ctl: Ctl) -> AnyElement {
     )
 }
 
-fn form_field(label: &'static str, sig: Signal<String>, placeholder: &'static str) -> AnyElement {
+fn form_field(
+    label: &'static str,
+    sig: Signal<String>,
+    placeholder: &'static str,
+    ctl: Ctl,
+) -> AnyElement {
     view()
         .flex_1()
         .min_w(px(0.0))
@@ -1129,7 +1134,13 @@ fn form_field(label: &'static str, sig: Signal<String>, placeholder: &'static st
                 .focus(|s| s.border_color(crate::ui::accent()))
                 .bg(crate::ui::field_bg())
                 .text_color(move || theme().foreground)
-                .text_size(px(crate::ui::FS_FIELD)),
+                .text_size(px(crate::ui::FS_FIELD))
+                // 旧页整个体是 `<form onSubmit={handleSubmit}>`：文本框里回车 = 点保存
+                .on_submit(move |_: &str| {
+                    if !ctl.form_saving.get() {
+                        ctl.save_form();
+                    }
+                }),
         )
         .into_element()
 }
