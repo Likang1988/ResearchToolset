@@ -285,3 +285,14 @@ target 目录有并发锁（别的 agent 同时在跑时输出 `Blocking waiting
 - 两处上屏：① 「软件简介」卡片正文**第一条**小节「版本」（展开才见，与旧文案并存）；② 卡片列底部一行 12px 次级字色的常驻页脚 `version_line()`（不展开也看得见）→ 「科研工具集 v0.2.0　·　原生壳（NSH · Direct2D，无 WebView）」。
 - ⚠️ 为此把 `help_section(title, body)` 的签名从 `&'static str` 放宽成 `impl IntoReactive<SharedString> + 'static`，运行时 `format!` 出来的 String 才能进；原有 20+ 处 `&'static str` 调用点全部照旧编译（`From<&str> for SharedString`）。
 - 🛠 滚动验证脚本 `.dsh-tmp\wheel1.ps1 -X -Y -Ticks`（先 `SetCursorPos` 再 `mouse_event(0x0800,…,-120)`；负值向下），设置页正文是页内 scroll 容器，窗口不动也能滚。另：`rt-shot2.ps1 -Out` 传相对路径偶发 `GDI+ 中发生一般性错误`（子进程 CWD 不同），**一律给绝对路径**。
+
+
+## 实测补充（控件圆角全站统一 = 4 · 2026-12-04）
+
+- 用户四张实拍（清单页关键词框 / 类别下拉 / 日期框 / 经费页「请选择项目…」）：**框的圆角比按钮大一圈** → 指示「各页面这些框的圆角弧度与新增、编辑、删除这些按钮的弧度一致起来」。
+- 旧 CSS 核对（`.dsh-tmp\old-src\fluent.css`）：所有**可交互控件**本来就同一个弧度 —— `button{border-radius:4px}`、`.form-group input{…4px}`、`.project-selector{…4px}`、`.file-select-btn{…4px}`、`.form-error{…4px}`、`.context-menu-item{…4px}`、`.tl-multi-input{…4px}`；只有 `.expense-filter select/input/button`（经费页支出筛选条）写成 `var(--radius)`=8，属旧页自相矛盾，按本轮指示一并取 4。所以这轮不是「新设计」，是把壳层里散落的 `theme().radius` 拉回旧页本来的 4。
+- ✅ **唯一真源 = `ui::FIELD_RADIUS: f32 = 4.0`**（紧挨按钮皮那段定义，`ui::btn` / `ui::icon_btn` 也改成吃这个常量）。全站所有输入框 / 下拉触发框 / 日期触发框 / 弹窗与右键菜单里的按钮一律 `.rounded(px(crate::ui::FIELD_RADIUS))`；页面里原先写死的 `px(4.0)` 字面量（28 处）也一并换成常量，**以后要改弧度只有一个地方**。
+- 改动点（19 处）：`ui::date_field` 触发器；projects `filter_input` / 类别 `select().trigger` / `form_field` + 弹窗内 取消·保存·× 按钮 + 右键菜单项 + 弹窗错误条；fund `field` / `form_error` / `sel_trigger` / 工具栏项目选择触发器；outcomes `field` / `sel_trigger`；progress `sel_trigger`；documents `text_box` / `text_area` / `enum_select` / `project_select` / 右键菜单条目（这五处原本是 6）；settings `filter_field` / `facet_select` / 清理对话框 input。
+- ⚠️ **面板类容器不动**（仍是 `theme().radius`=8）：卡片 `ui::card()`、弹窗外壳（fund/activity/outcomes `modal`、projects `form_dialog`/`confirm_dialog`、settings `dialog_frame`、progress `task_dialog`）、表格外框（`table_frame`/`table_card`/`logs_body`）、菜单外壳（`voucher_menu`/`attach_menu`/`export_dropdown`/tools `context_menu`）、筛选条容器（`filter_bar`/`sub_filter`/`fund_toolbar`）。理由：旧 CSS 里这些就是 `var(--radius)`（`.card` / `.dialog-container` / `.context-menu` / `.table-frame` / `.expense-filter`）。用户这轮点的是「框（控件）」，不是卡片。
+- 也没动的：侧栏导航项 / 折叠键（6，旧 `.nav-item{border-radius:6px}`）、复选框 3、进度页甘特一切（jQueryGantt 复刻域）、tooltip 气泡 6（非控件、旧页无对应类）。
+- 🛠 **量弧度的探针（可复用）**：`.dsh-tmp\corner.py <png> <x0> <y0> <x1> <y1> blue|gray` —— 在该区域内按颜色找形状，输出「顶行最左墨点相对左缘的进位」`inset_top` / `inset_left`；圆角为 r 的圆角矩形，这两值 ≈ r（物理 px）。验收实测：新增项目按钮 5/5、关键词框 6/5、类别下拉 6/5、两个日期框 6/5、经费页项目下拉 5/5、文档页关键词框 5/5（DPI 1.75 下 4pt≈7 物理 px，抗锯齿把边吃掉 1~2）。配套 `.dsh-tmp\zoom.py <png> <out> x0 y0 x1 y1 scale`（NEAREST 放大看角）与 `.dsh-tmp\radius-scan.py`（列出全部 `.rounded(` 及其所在函数名，分类用）。

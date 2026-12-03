@@ -132,7 +132,7 @@ pub fn date_field(
             .gap_2()
             .px_2()
             .flex_shrink(0.0)
-            .rounded(move || theme().radius)
+            .rounded(px(FIELD_RADIUS))
             .border(px(1.0))
             .border_color(move || theme().input)
             .bg(move || theme().background)
@@ -227,7 +227,7 @@ pub fn page_header(title: &'static str, subtitle: &'static str) -> View {
 // ⚠️ 三条踩过的坑：
 // 1. `.disabled(f)` **只挡点击，不给视觉**（`nsh_core\element\builder.rs:2478`），要自己补
 //    `.opacity()`，否则禁用态和可用态长得一样（活动页原来就缺这条，本轮一起补上，各页同权）；
-// 2. 圆角一律 `px(4.0)`，**不要用 `theme().radius`**（那是 8，会变成另一副样子）；
+// 2. 圆角一律 `px(FIELD_RADIUS)`（＝4），**不要用 `theme().radius`**（那是 8，会变成另一副样子）；
 // 3. 字号一律 `FS_BTN`(12)，不要用 13/13.5——差 1px 就“看着不一样”。
 
 /// 按钮语气（全站唯一枚举）。
@@ -251,6 +251,18 @@ pub const DANGER_BG: u32 = 0xD134_38;
 pub const DANGER_HOVER: u32 = 0xA426_2C;
 /// 按钮字号（旧页 12px）。
 pub const FS_BTN: f32 = 12.0;
+
+/// **控件圆角（全站唯一值）＝ 4**。
+///
+/// 用户 2026-12-04 指示「各页面这些框的圆角弧度与新增、编辑、删除这些按钮的弧度一致起来」。
+/// 旧页 CSS 里所有可交互控件本来就同一弧度：`button{border-radius:4px}`、
+/// `.form-group input{…4px}`、`.project-selector{…4px}`、`.file-select-btn{…4px}`、
+/// `.form-error{…4px}`、`.context-menu-item{…4px}`、`.tl-multi-input{…4px}`。
+/// （旧 `.expense-filter select/input/button` 写的是 `var(--radius)`=8，属旧页自相矛盾，按本轮指示一并取 4。）
+/// 于是：输入框 / 下拉触发框 / 日期触发框 / 弹窗与右键菜单里的按钮全部 `px(FIELD_RADIUS)`；
+/// **面板类容器不动**（卡片、弹窗外壳、菜单外壳、表格外框仍是 `theme().radius`=8，
+/// 对应旧 `.card` / `.dialog-container` / `.context-menu` / `.table-frame`）。
+pub const FIELD_RADIUS: f32 = 4.0;
 
 /// 浅/深主题成对色（旧 CSS 硬编码色在深色主题下按文末 dark 变量近似）。
 pub fn adaptive(light: u32, dark: u32) -> AdaptiveColor {
@@ -277,7 +289,7 @@ where
         .flex_row()
         .items_center()
         .justify_center()
-        .rounded(px(4.0))
+        .rounded(px(FIELD_RADIUS))
         .flex_shrink_0()
         .disabled({
             let dis = dis.clone();
@@ -357,7 +369,7 @@ pub fn icon_btn(
         .flex_row()
         .items_center()
         .justify_center()
-        .rounded(px(4.0))
+        .rounded(px(FIELD_RADIUS))
         .tooltip(tip(text(title.to_string()).text_size(px(12.0))))
         .cursor_pointer()
         .border(px(1.0))

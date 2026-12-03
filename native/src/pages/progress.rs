@@ -1988,7 +1988,7 @@ fn field(value: Signal<String>, placeholder: &'static str) -> impl IntoElement {
         .text_color(move || theme().foreground)
         .border(px(1.0))
         .border_color(move || theme().border)
-        .rounded(px(4.0))
+        .rounded(px(crate::ui::FIELD_RADIUS))
 }
 
 fn checkbox_row(label: &'static str, on: Signal<bool>) -> impl IntoElement {
@@ -2218,7 +2218,7 @@ fn sel_trigger(
         .justify_between()
         .gap_2()
         .px_3()
-        .rounded(move || theme().radius)
+        .rounded(px(crate::ui::FIELD_RADIUS))
         .border(px(1.0))
         .border_color(move || theme().border)
         .bg(move || theme().background);
