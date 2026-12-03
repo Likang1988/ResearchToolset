@@ -111,7 +111,7 @@ fn side_accent() -> AdaptiveColor {
     pal(0x0078D4, 0x4CC2FF)
 }
 
-/// 侧栏：顶部折叠按钮（用户要求挪到「主页」之上；旧页在底部）+ 中段 9 项 + 下段「设置」。
+/// 侧栏：中段 9 项 + 下段「设置」+ 最底折叠按钮（与旧页同序）。
 /// 旧页默认折叠，只显图标，hover 出名称提示。
 fn sidebar(page: Signal<PageId>, collapsed: Signal<bool>) -> View {
     view()
@@ -137,15 +137,12 @@ fn sidebar(page: Signal<PageId>, collapsed: Signal<bool>) -> View {
                         .flex_col()
                         .child(
                             // 旧 `.sidebar-section{flex:1;gap:2px;padding:0 6px}`
-                            // 折叠按钮按用户要求挪到「主页」之上（旧页在底部），
-                            // 放进同一个 section 里才能和导航项共用内衬 → 图标 x 对齐。
                             view()
                                 .flex_1()
                                 .min_h(px(0.0))
                                 .flex_col()
                                 .px(px(6.0))
                                 .gap(px(2.0))
-                                .child(collapse_btn(collapsed, collapsed_now))
                                 .child(NAV_TOP.into_iter().map(|item| nav_item(page, collapsed_now, item))),
                         )
                         .child(
@@ -160,6 +157,8 @@ fn sidebar(page: Signal<PageId>, collapsed: Signal<bool>) -> View {
                                 .border_color(move || side_border())
                                 .child(nav_item(page, collapsed_now, PageId::Settings)),
                         )
+                        // 折叠按钮在「设置」之下（与旧页同序；用户 2026-12-03 先要上移、又要回到底部）
+                        .child(collapse_btn(collapsed, collapsed_now))
                 })),
         )
 }
@@ -215,13 +214,12 @@ fn nav_item(page: Signal<PageId>, collapsed: bool, item: PageId) -> View {
     )
 }
 
-/// 折叠/展开按钮（旧 `.sidebar-collapse-btn`：chevron + 「折叠」，margin 6px；
-/// 用户 2026-12-03 要求挪到「主页」之上）。
+/// 折叠/展开按钮（旧 `.sidebar-collapse-btn`：chevron + 「折叠」，`margin:6px`，在「设置」之下）。
 ///
-/// ⚠️ 两个对齐点：① 它和导航项在**同一个 `px(6)` 段**里，所以自己不再加 `mx`（否则图标
-/// 会比导航项再往里 6px）；② 折叠态必须 `justify_center` —— 旧 CSS
+/// ⚠️ 两个对齐点：① 它挂在两个 `.px(6)` section **之外**，所以自己要有 `mx(6)` 才能和
+/// 导航项同宽（少了就更宽一档，多了就内缩错位）；② 折叠态必须 `justify_center` —— 旧 CSS
 /// `.sidebar.collapsed .sidebar-collapse-btn{justify-content:center;padding:0}`，
-/// 少了这条 chevron 会顶在左边，和上面居中的图标列错开（用户报的「偏移」）。
+/// 少了这条 chevron 会顶在左边，和上面居中的图标列错开（用户报的「偏移」真因）。
 fn collapse_btn(collapsed: Signal<bool>, is_collapsed: bool) -> View {
     view()
         .h(px(NAV_H))
@@ -230,6 +228,7 @@ fn collapse_btn(collapsed: Signal<bool>, is_collapsed: bool) -> View {
         .gap(px(12.0))
         .rounded(px(6.0))
         .flex_shrink(0.0)
+        .mx(px(6.0))
         .my(px(6.0))
         .bg(AdaptiveColor::TRANSPARENT)
         .hover(|s| s.bg(move || side_hover()))
