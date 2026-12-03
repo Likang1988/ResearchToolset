@@ -1445,6 +1445,9 @@ fn empty_hint() -> AnyElement {
 // ─────────────────────── 弹窗外壳（旧 .dialog-overlay / .dialog-container） ───────────────────────
 
 /// 旧 `.dialog-container`：头（16px/600 + ×）/ 体（padding 20）/ 足（右贴按钮组）。
+///
+/// ⚠️ 体用 `.flex_auto()`（`flex:1 1 auto`）而非 `.flex_1()`（`flex:1 1 0`）——卡片只有
+/// `max_h` 没有确定高度，basis=0 会让体算成 0 高、表单被夹掉。详见 `fund.rs::modal` 注释。
 fn modal(
     title: &'static str,
     width: f32,
@@ -1500,7 +1503,7 @@ fn modal(
                 )
                 .child(
                     scroll()
-                        .flex_1()
+                        .flex_auto()
                         .min_h(px(0.0))
                         .p(px(20.0))
                         .child(view().gap(px(14.0)).child(body)),

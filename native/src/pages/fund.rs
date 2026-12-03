@@ -1122,7 +1122,14 @@ fn progress_cell(amount: f64, spent: f64) -> AnyElement {
         .into_element()
 }
 
-/// 弹窗外壳（旧 .dialog-overlay + .dialog-container：头 / 体 / 足，宽度逐弹窗照抄）。
+/// 弹窗外壳（旧 `.dialog-overlay` + `.dialog-container`：头 / 体 / 足，宽度逐弹窗照抄）。
+///
+/// ⚠️ 体必须是 `.flex_auto()`（`flex:1 1 auto`）**而不是 `.flex_1()`**（`flex:1 1 0`）：
+/// 外壳卡片只有 `max_h(percentage(0.9))`（旧 `max-height:90vh`）、没有确定高度，
+/// basis=0 会让 Taffy 把体的假想主轴高算成 0 → 卡片只剩「头 + 足」，表单被夹掉
+/// （用户报「添加/编辑预算、支出明细对话框显示不全」）。auto basis 才等于旧
+/// `.dialog-body{flex:1;overflow-y:auto}` 在浏览器里的实际效果：内容不超出按内容长，
+/// 超出 90vh 上限才收缩并滚动（`.min_h(px(0.0))` 是收缩到内容高以下的前提）。
 fn modal(
     title: impl IntoReactive<SharedString> + Clone + 'static,
     width: f32,
@@ -1148,8 +1155,8 @@ fn modal(
         .child(
             view()
                 .w(px(width))
-                .max_w(percentage(0.92))
-                .max_h(percentage(0.88))
+                .max_w(percentage(0.9))
+                .max_h(percentage(0.9))
                 .rounded(move || theme().radius)
                 .bg(move || theme().card)
                 .text_color(move || theme().card_foreground)
@@ -1162,7 +1169,7 @@ fn modal(
                         .items_center()
                         .justify_between()
                         .px_5()
-                        .py(px(12.0))
+                        .py(px(16.0))
                         .flex_shrink_0()
                         .border_b(px(1.0))
                         .border_color(move || theme().border)
@@ -1175,10 +1182,10 @@ fn modal(
                 )
                 .child(
                     scroll()
-                        .flex_1()
+                        .flex_auto()
                         .min_h(px(0.0))
                         .px_5()
-                        .py(px(16.0))
+                        .py(px(20.0))
                         .child(view().gap_3().child(body)),
                 )
                 .child(

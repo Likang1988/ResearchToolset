@@ -206,3 +206,14 @@ target 目录有并发锁（别的 agent 同时在跑时输出 `Blocking waiting
   - ③不是布局 bug：`grid_top = HEADER_H - OVERLAP + GRID_PAD = 324` 与旧页完全一致（旧 `.home-grid{margin-top:-32px}` + `padding:16px`，`z-index:1` 在横幅之上）。黑底一去掉，标题就干净落在透明带上了。顺带把横幅底色从自造的 `BANNER_BG`（#F7FAFD）改回 `PAGE_BG`——旧页横幅压根没有底色。
 - 🛠 **查图片加载失败**：`windows_subsystem="windows"` 的壳用 `Start-Process -RedirectStandardError` 抓 `env_logger` 输出，`$env:RUST_LOG="warn"` 即得 `WARN nsh_platform_windows::image] image failed: unsupported image source …`。本次那条日志直接暴露出常量**缺 `data:image/png;base64,` 前缀**（`concat!` 首块被生成脚本漏掉）——`ImageSrc` 由字符串 `From` 而来时前缀必须由调用方带全，缺了就整个 URI 被当路径解析。生成内嵌资源后先断言前缀（`$t -match 'concat!\(\s+"data:image/png;base64,iVBOR'`）再构建。
 - 复现素材：`cmd /c git show main:public/header.png 1> .dsh-tmp\old-src\header.png`（PS 重定向会破坏二进制，必须 `cmd /c`）。验收图 `.dsh-tmp\x-home-header2.png`。
+
+## 实测补充（弹窗体 flex_auto 收官：对话框显示不全 · 2026-12-03 下午）
+
+- 用户报「项目经费页 添加预算 / 编辑预算 / 点击预算执行查看支出明细 的对话框显示不全」——实拍只剩标题栏 + 页脚，表单体塌成一行标签。三处同一个根因，且**每个页面自己抄的那份 `fn modal(...)` 外壳全中**。
+- ⚠️⚠️ **陷阱：卡片只有 `max_h()`（无确定高度）时，体内不能写 `.flex_1()`**。`.flex_1()` = `flex:1 1 0`（`nsh-core\src\style.rs:1800`），basis 0 且父主轴尺寸不定 → Taffy 算出体高 **0**，`scroll` 视口为 0，里面的表单整体不可见（不是「被裁」，是被压扁）。`.flex_auto()` = `flex:1 1 auto`（`style.rs:1809`）才是对的：以内容高为基准、可增长、且被 90vh 上限压住时可收缩 → 正好等于旧 CSS `.dialog-container{max-height:90vh;display:flex;flex-direction:column}` + `.dialog-body{flex:1;overflow-y:auto}` 的行为。
+  - **铁律**：弹窗体 = `.flex_auto().min_h(px(0.0))`，绝不 `.flex_1()`；`.min_h(px(0.0))` 仍要留（覆盖 `auto` 的最小内容高，允许收缩到内容以下出滚动条）。反面参照：页面主体的表格/列表区（父级有确定高度，如 `.flex_1().min_h(0)` 的 page body）用 `.flex_1()` 是**对的**，别一起改（`projects.rs:862` 即此类，已确认不动）。
+- 顺带把 4 份外壳的数值对齐旧 `public/css/fluent.css`（`.dsh-tmp\old-src\fluent.css` L691/702/725/753）：卡片 `.max_w(percentage(0.9))` + `.max_h(percentage(0.9))`（旧 max-width:90% / max-height:90vh）、页脚栏 `.py(px(16.0))`（旧 16px 20px）、体 `.py(px(20.0))`（旧 20px）、页脚 `.py(px(12.0))`（旧 12px 20px）。改动落在 `fund.rs` / `activity.rs` / `outcomes.rs` / `budgeting.rs` 的 `fn modal`。
+- 另一型体（表格固定 + 提示行常驻）对应旧 `.dialog-body-fixed-table`（L740/747）：外层 `view().flex_1().min_h(px(0.0))`，**内层 table-frame 才 `flex_1`**——`fund.rs::category_dialog`（「x · 支出明细（y年度）」）就是这个形状，已按此验证。
+- 未改（确认无此坑）：`projects.rs` 的 `form_dialog`（`.max_w(px(900))` 无 max_h、无内滚）、`documents.rs`/`tools.rs`/`settings.rs` 的小卡（`max_h(px(480~560))` + 直挂子元素，无 `flex_1` 体）。⚠️ 已知隐患：`progress.rs::task_dialog`（L2040）卡片 `.max_h(px(560))` 且**没有 scroll 体**，内容超长会溢出卡片——本轮未动，留给下轮。
+- 验收（GDI 实拍，`RT_START_PAGE` 定位 + `.dsh-tmp\raise-win.ps1` + `rt-shot2.ps1`）：`y-dlg-add-fixed.png`（新增年度预算：年度 + 10 科目 + 总计 + 导入预算计划全见）✓、`y-dlg-edit2.png`（编辑年度预算：年度 disabled + 「编辑时不可修改年度」）✓、`y-dlg-cat2.png`（设备费·支出明细（2024年度）表格+提示+关闭）✓、`z-dlg-outcome3.png`、`z-dlg-act3.png` ✓。budgeting 页无预算计划数据，`导出数据` 正确弹「请先选择要导出的预算项目」提示（`z-dlg-budexport.png`），其 `modal` 与已验证的三份同壳。
+- 🛠 **自动化点击两个坑**：① 前台被别的进程占过后，**第一次点击会被 Windows 当作激活点击吞掉**（表现为点按钮没反应）→ 每次真点击前先点一下空白标题栏（本机 `1200,26`），或对同一目标点两次。② 打开弹窗的按钮**不能双击**——第二下落在遮罩上会把刚开的弹窗关掉。下拉条目行高约 33px，第一条数据在 y≈258（y=240 命中的是空选项）。
