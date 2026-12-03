@@ -20,7 +20,7 @@
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use nsh_base::{button, dialog, input, radio, radio_group, select, theme, SelectItem, SelectValue};
+use nsh_base::{button, input, radio, radio_group, select, theme, SelectItem, SelectValue};
 use nsh_core::file_dialog::{FileFilter, OpenDialog};
 use nsh_core::prelude::*;
 use nsh_core::LineHeight;
@@ -865,7 +865,7 @@ fn log_status(cells: Vec<AnyElement>) -> AnyElement {
         .into_element()
 }
 
-/// 通用弹窗（旧 `.dialog-container`：头（16px 标题 + ×）/体（20 内衬）/足）。
+ /// 弹窗外壳：转调全站唯一的 `crate::ui::dialog_shell`（三段式 · 旧 `.dialog-container`）。
 fn dialog_frame(
     width: f32,
     title: &'static str,
@@ -873,65 +873,7 @@ fn dialog_frame(
     footer: Vec<AnyElement>,
     on_cancel: Rc<dyn Fn()>,
 ) -> AnyElement {
-    dialog()
-        .on_cancel({
-            let f = on_cancel.clone();
-            move || f()
-        })
-        .flex_1()
-        .items_center()
-        .justify_center()
-        .child({
-            // 旧 .dialog-overlay：点遮罩关闭
-            let f = on_cancel.clone();
-            view()
-                .absolute()
-                .inset(px(0.0))
-                .bg(rgba(0x00000066))
-                .on_press(move || f())
-        })
-        .child(
-            view()
-                .w(px(width))
-                .rounded(move || theme().radius)
-                .border(px(1.0))
-                .border_color(move || theme().border)
-                .bg(move || theme().card)
-                .shadow_lg()
-                .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .px_4()
-                        .py(px(16.0))
-                        .border_b(px(1.0))
-                        .border_color(move || theme().border)
-                        .child(
-                            text(title)
-                                .text_size(px(16.0))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(move || theme().foreground),
-                        )
-                        .child(close_x({
-                            let f = on_cancel.clone();
-                            move || f()
-                        })),
-                )
-                .child(view().px_4().py(px(20.0)).child(body))
-                .child(
-                    view()
-                        .flex_row()
-                        .justify_end()
-                        .gap_2()
-                        .px_4()
-                        .py(px(12.0))
-                        .border_t(px(1.0))
-                        .border_color(move || theme().border)
-                        .child(footer),
-                ),
-        )
-        .into_element()
+    crate::ui::dialog_shell(title, width, move || on_cancel(), body, footer)
 }
 
 /// 旧 `.close-btn`：透明底 × 按钮。

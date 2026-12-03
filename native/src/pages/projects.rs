@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use chrono::Local;
-use nsh_base::{alert_dialog, button, dialog, input, select, theme, SelectItem, SelectValue};
+use nsh_base::{alert_dialog, button, input, select, theme, SelectItem, SelectValue};
 use nsh_core::file_dialog::{FileFilter, OpenDialog, SaveDialog};
 use nsh_core::prelude::*;
 
@@ -997,7 +997,9 @@ fn delete_body(ctl: Ctl) -> String {
     }
 }
 
-/// 通用确认弹窗（复刻 .dialog-container：500 宽，头/体/足，×，危险主按钮）。
+/// 通用确认弹窗（旧 `ProjectListPage`：`.dialog-container` style width 420、
+/// `.dialog-body` 内两个 `<p>`，`line-height:1.8` 且 **继承 body 的 12px**（旧 `--font-size:12px`），
+/// 第二段 `.hint` `margin-top:8` + muted；页脚 取消 / danger-btn，busy 时文案 `X中…`）。
 fn confirm_dialog(
     title: &'static str,
     body: &str,
@@ -1007,323 +1009,104 @@ fn confirm_dialog(
     on_ok: Rc<dyn Fn()>,
     on_cancel: Rc<dyn Fn()>,
 ) -> AnyElement {
-    let body = SharedString::from(body.to_string());
-    let busy_x = busy.clone();
+    let body_s = SharedString::from(body.to_string());
     let busy_cancel = busy.clone();
-    let busy_ok = busy.clone();
+    let busy_x = busy.clone();
     let busy_label = busy;
-    dialog()
-        .on_cancel({
+    crate::ui::dialog_shell(
+        title,
+        420.0,
+        {
             let f = on_cancel.clone();
             move || f()
-        })
-        .flex_1()
-        .items_center()
-        .justify_center()
-        .child(
-            view()
-                .absolute()
-                .inset(px(0.0))
-                .bg(rgba(0x00000066))
-                .on_press({
-                    let f = on_cancel.clone();
+        },
+        view()
+            .gap(px(8.0))
+            .child(
+                text(move || body_s.clone())
+                    .text_size(px(crate::ui::FS_FIELD))
+                    .line_height(px(21.6))
+                    .text_color(move || theme().foreground),
+            )
+            .child(
+                text(hint)
+                    .text_size(px(crate::ui::FS_FIELD))
+                    .line_height(px(21.6))
+                    .text_color(move || theme().muted_foreground),
+            ),
+        vec![
+            crate::ui::btn_str("取消", crate::ui::Kind::Normal, move || busy_cancel(), {
+                let f = on_cancel;
+                move || f()
+            }),
+            crate::ui::btn(
+                move || {
+                    SharedString::from(if busy_label() {
+                        format!("{ok_label}中…")
+                    } else {
+                        ok_label.to_string()
+                    })
+                },
+                crate::ui::Kind::Danger,
+                move || busy_x(),
+                {
+                    let f = on_ok;
                     move || f()
-                }),
-        )
-        .child(
-            view()
-                .w(px(500.0))
-                .rounded(move || theme().radius)
-                .border(px(1.0))
-                .border_color(move || theme().border)
-                .bg(move || theme().background)
-                .shadow_lg()
-                .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .px_4()
-                        .py_3()
-                        .border_b(px(1.0))
-                        .border_color(move || theme().border)
-                        .child(
-                            text(title)
-                                .text_size(px(16.0))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(move || theme().foreground),
-                        )
-                        .child(
-                            button()
-                                .size(px(26.0))
-                                .flex_row()
-                                .items_center()
-                                .justify_center()
-                                .rounded(px(crate::ui::FIELD_RADIUS))
-                                .cursor_pointer()
-                                .hover(|s| s.bg(move || crate::ui::hover_bg()))
-                                .disabled({ let __d = busy_x.clone(); move || __d() })
-                                .opacity({ let __f = busy_x.clone(); move || if __f() { crate::ui::DISABLED_OPACITY } else { 1.0_f32 } })
-                                .on_press({
-                                    let f = on_cancel.clone();
-                                    move || f()
-                                })
-                                .child(
-                                    text("×")
-                                        .text_size(px(17.0))
-                                        .text_color(move || theme().muted_foreground),
-                                ),
-                        ),
-                )
-                .child(
-                    view()
-                        .px_4()
-                        .py_3()
-                        .gap_2()
-                        .child(
-                            text(body)
-                                .text_size(px(14.0))
-                                .text_color(move || theme().foreground),
-                        )
-                        .child(
-                            text(hint)
-                                .text_size(px(12.5))
-                                .text_color(move || theme().muted_foreground),
-                        ),
-                )
-                .child(
-                    view()
-                        .flex_row()
-                        .justify_end()
-                        .gap_2()
-                        .px_4()
-                        .py_3()
-                        .border_t(px(1.0))
-                        .border_color(move || theme().border)
-                        .child(
-                            button()
-                                .h(px(30.0))
-                                .px_3()
-                                .flex_row()
-                                .items_center()
-                                .justify_center()
-                                .rounded(px(crate::ui::FIELD_RADIUS))
-                                .border(px(1.0))
-                                .border_color(move || theme().border)
-                                .bg(move || theme().background)
-                                .cursor_pointer()
-                                .hover(|s| s.bg(move || crate::ui::hover_bg()))
-                                .disabled({ let __d = busy_cancel.clone(); move || __d() })
-                                .opacity({ let __f = busy_cancel.clone(); move || if __f() { crate::ui::DISABLED_OPACITY } else { 1.0_f32 } })
-                                .on_press({
-                                    let f = on_cancel.clone();
-                                    move || f()
-                                })
-                                .child(text("取消").text_size(px(13.0))),
-                        )
-                        .child(
-                            button()
-                                .h(px(30.0))
-                                .px_4()
-                                .flex_row()
-                                .items_center()
-                                .justify_center()
-                                .rounded(px(crate::ui::FIELD_RADIUS))
-                                .bg(move || theme().destructive)
-                                .cursor_pointer()
-                                .hover(|s| s.bg(move || theme().destructive.opacity(0.88)))
-                                .disabled({ let __d = busy_ok.clone(); move || __d() })
-                                .opacity({ let __f = busy_ok.clone(); move || if __f() { crate::ui::DISABLED_OPACITY } else { 1.0_f32 } })
-                                .on_press({
-                                    let f = on_ok.clone();
-                                    move || f()
-                                })
-                                .child(
-                                    text(move || {
-                                        if busy_label() {
-                                            format!("{ok_label}中…")
-                                        } else {
-                                            ok_label.to_string()
-                                        }
-                                    })
-                                    .text_size(px(13.0))
-                                    .text_color(AdaptiveColor::rgb(0xFFFFFF, 0xFFFFFF)),
-                                ),
-                        ),
-                ),
-        )
-        .into_element()
+                },
+            ),
+        ],
+    )
 }
 
-/// 新增/编辑表单（复刻 ProjectFormDialog：两列 8 字段、错误条、页脚取消/保存）。
+/// 新增/编辑表单（复刻 `ProjectFormDialog`：`.dialog-container` **默认 500 宽**（旧版没写 inline width）、
+/// `.form-grid` 两列 gap 16、`.form-error` 错误条、页脚 取消 / primary-btn「保存」，busy=「保存中…」）。
 fn form_dialog(ctl: Ctl) -> AnyElement {
     let editing = ctl.form_edit_id.get_untracked() > 0;
-    dialog()
-        .on_cancel({
-            move || ctl.close_form()
-        })
-        .flex_1()
-        .items_center()
-        .justify_center()
-        .child(
-            view()
-                .absolute()
-                .inset(px(0.0))
-                .bg(rgba(0x00000066))
-                .on_press(move || ctl.close_form()),
-        )
-        .child(
-            view()
-                .w(px(600.0))
-                .max_w(px(900.0))
-                .rounded(move || theme().radius)
-                .border(px(1.0))
-                .border_color(move || theme().border)
-                .bg(move || theme().background)
-                .shadow_lg()
-                .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .px_4()
-                        .py_3()
-                        .border_b(px(1.0))
-                        .border_color(move || theme().border)
-                        .child(
-                            text(if editing { "编辑项目" } else { "新增项目" })
-                                .text_size(px(16.0))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(move || theme().foreground),
-                        )
-                        .child(
-                            button()
-                                .size(px(26.0))
-                                .flex_row()
-                                .items_center()
-                                .justify_center()
-                                .rounded(px(crate::ui::FIELD_RADIUS))
-                                .cursor_pointer()
-                                .hover(|s| s.bg(move || crate::ui::hover_bg()))
-                                .disabled(move || ctl.form_saving.get())
-                                .opacity(move || if ctl.form_saving.get() { crate::ui::DISABLED_OPACITY } else { 1.0_f32 })
-                                .on_press(move || ctl.close_form())
-                                .child(
-                                    text("×")
-                                        .text_size(px(17.0))
-                                        .text_color(move || theme().muted_foreground),
-                                ),
-                        ),
-                )
-                .child(
-                    view()
-                        .px_4()
-                        .py_3()
-                        .gap_3()
-                        .child(dynamic(move || {
-                            if ctl.form_err.get().is_empty() {
-                                None
-                            } else {
-                                Some(
-                                    view()
-                                        .px_3()
-                                        .py_2()
-                                        .rounded(px(crate::ui::FIELD_RADIUS))
-                                        .bg(move || theme().destructive.opacity(0.1))
-                                        .child(
-                                            text(move || ctl.form_err.get())
-                                                .text_size(px(13.0))
-                                                .text_color(move || theme().destructive),
-                                        )
-                                        .into_element(),
-                                )
-                            }
-                        }))
-                        .child(
-                            view()
-                                .flex_row()
-                                .gap_3()
-                                .child(form_field("项目名称 *", ctl.f_name, ""))
-                                .child(form_field("财务编号", ctl.f_code, "")),
-                        )
-                        .child(
-                            view()
-                                .flex_row()
-                                .gap_3()
-                                .child(form_field("项目编号", ctl.f_pcode, ""))
-                                .child(form_field("项目类别", ctl.f_type, "")),
-                        )
-                        .child(
-                            view()
-                                .flex_row()
-                                .gap_3()
-                                .child(form_date("开始日期", ctl.f_start))
-                                .child(form_date("结束日期", ctl.f_end)),
-                        )
-                        .child(
-                            view()
-                                .flex_row()
-                                .gap_3()
-                                .child(form_field("总经费 (万元)", ctl.f_budget, ""))
-                                .child(form_field("负责人", ctl.f_director, "")),
-                        ),
-                )
-                .child(
-                    view()
-                        .flex_row()
-                        .justify_end()
-                        .gap_2()
-                        .px_4()
-                        .py_3()
-                        .border_t(px(1.0))
-                        .border_color(move || theme().border)
-                        .child(
-                            button()
-                                .h(px(30.0))
-                                .px_3()
-                                .flex_row()
-                                .items_center()
-                                .justify_center()
-                                .rounded(px(crate::ui::FIELD_RADIUS))
-                                .border(px(1.0))
-                                .border_color(move || theme().border)
-                                .bg(move || theme().background)
-                                .cursor_pointer()
-                                .hover(|s| s.bg(move || crate::ui::hover_bg()))
-                                .disabled(move || ctl.form_saving.get())
-                                .opacity(move || if ctl.form_saving.get() { crate::ui::DISABLED_OPACITY } else { 1.0_f32 })
-                                .on_press(move || ctl.close_form())
-                                .child(text("取消").text_size(px(13.0))),
-                        )
-                        .child(
-                            button()
-                                .h(px(30.0))
-                                .px_4()
-                                .flex_row()
-                                .items_center()
-                                .justify_center()
-                                .rounded(px(crate::ui::FIELD_RADIUS))
-                                .bg(move || crate::ui::accent())
-                                .cursor_pointer()
-                                .hover(|s| s.bg(move || crate::ui::accent().opacity(0.88)))
-                                .disabled(move || ctl.form_saving.get())
-                                .opacity(move || if ctl.form_saving.get() { crate::ui::DISABLED_OPACITY } else { 1.0_f32 })
-                                .on_press(move || ctl.save_form())
-                                .child(
-                                    text(move || {
-                                        if ctl.form_saving.get() {
-                                            "保存中…"
-                                        } else {
-                                            "保存"
-                                        }
-                                    })
-                                    .text_size(px(13.0))
-                                    .text_color(move || crate::ui::accent_foreground()),
-                                ),
-                        ),
-                ),
-        )
-        .into_element()
+    crate::ui::dialog_shell(
+        if editing { "编辑项目" } else { "新增项目" },
+        500.0,
+        move || ctl.close_form(),
+        view()
+            .gap(px(16.0))
+            .child(crate::ui::form_error(move || ctl.form_err.get()))
+            .child(
+                view()
+                    .flex_row()
+                    .gap(px(16.0))
+                    .child(form_field("项目名称 *", ctl.f_name, ""))
+                    .child(form_field("财务编号", ctl.f_code, "")),
+            )
+            .child(
+                view()
+                    .flex_row()
+                    .gap(px(16.0))
+                    .child(form_field("项目编号", ctl.f_pcode, ""))
+                    .child(form_field("项目类别", ctl.f_type, "")),
+            )
+            .child(
+                view()
+                    .flex_row()
+                    .gap(px(16.0))
+                    .child(form_date("开始日期", ctl.f_start))
+                    .child(form_date("结束日期", ctl.f_end)),
+            )
+            .child(
+                view()
+                    .flex_row()
+                    .gap(px(16.0))
+                    .child(form_field("总经费 (万元)", ctl.f_budget, ""))
+                    .child(form_field("负责人", ctl.f_director, "")),
+            ),
+        vec![
+            crate::ui::btn_str("取消", crate::ui::Kind::Normal, move || ctl.form_saving.get(), move || ctl.close_form()),
+            crate::ui::btn(
+                move || SharedString::from(if ctl.form_saving.get() { "保存中…" } else { "保存" }),
+                crate::ui::Kind::Primary,
+                move || ctl.form_saving.get(),
+                move || ctl.save_form(),
+            ),
+        ],
+    )
 }
 
 fn form_field(label: &'static str, sig: Signal<String>, placeholder: &'static str) -> AnyElement {

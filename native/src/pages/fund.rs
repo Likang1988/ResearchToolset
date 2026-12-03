@@ -23,7 +23,7 @@
 //!
 //! 已知偏离旧页：支出表「凭证附件」列旧版可拖分隔线改宽，这里固定 80px。
 
-use nsh_base::{alert_dialog, button, dialog, input, select, theme, SelectItem, SelectValue};
+use nsh_base::{alert_dialog, button, input, select, theme, SelectItem, SelectValue};
 use nsh_core::canvas::{CanvasTextAlign, CanvasTextBaseline};
 use nsh_core::file_dialog::{FileFilter, OpenDialog, SaveDialog};
 use nsh_core::prelude::*;
@@ -1027,14 +1027,7 @@ fn progress_cell(amount: f64, spent: f64) -> AnyElement {
         .into_element()
 }
 
-/// 弹窗外壳（旧 `.dialog-overlay` + `.dialog-container`：头 / 体 / 足，宽度逐弹窗照抄）。
-///
-/// ⚠️ 体必须是 `.flex_auto()`（`flex:1 1 auto`）**而不是 `.flex_1()`**（`flex:1 1 0`）：
-/// 外壳卡片只有 `max_h(percentage(0.9))`（旧 `max-height:90vh`）、没有确定高度，
-/// basis=0 会让 Taffy 把体的假想主轴高算成 0 → 卡片只剩「头 + 足」，表单被夹掉
-/// （用户报「添加/编辑预算、支出明细对话框显示不全」）。auto basis 才等于旧
-/// `.dialog-body{flex:1;overflow-y:auto}` 在浏览器里的实际效果：内容不超出按内容长，
-/// 超出 90vh 上限才收缩并滚动（`.min_h(px(0.0))` 是收缩到内容高以下的前提）。
+ /// 弹窗外壳：转调全站唯一的 `crate::ui::dialog_shell`（三段式 · 旧 `.dialog-container`）。
 fn modal(
     title: impl IntoReactive<SharedString> + Clone + 'static,
     width: f32,
@@ -1042,92 +1035,10 @@ fn modal(
     body: impl IntoElement,
     footer: Vec<AnyElement>,
 ) -> AnyElement {
-    let close_cancel = on_close.clone();
-    let close_backdrop = on_close.clone();
-    dialog()
-        .animation(ModalAnimation::Fade)
-        .on_cancel(move || close_cancel())
-        .flex_row()
-        .items_center()
-        .justify_center()
-        .child(
-            view()
-                .absolute()
-                .inset(px(0.0))
-                .bg(rgba(0x0000_0066))
-                .on_press(move || close_backdrop()),
-        )
-        .child(
-            view()
-                .w(px(width))
-                .max_w(percentage(0.9))
-                .max_h(percentage(0.9))
-                .rounded(move || theme().radius)
-                .bg(move || theme().card)
-                .text_color(move || theme().card_foreground)
-                .border(px(1.0))
-                .border_color(move || theme().border)
-                .overflow_hidden()
-                .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .px_5()
-                        .py(px(16.0))
-                        .flex_shrink_0()
-                        .border_b(px(1.0))
-                        .border_color(move || theme().border)
-                        .child(
-                            text(title)
-                                .text_size(px(16.0))
-                                .font_weight(FontWeight::SEMIBOLD),
-                        )
-                        .child(close_button(on_close)),
-                )
-                .child(
-                    scroll()
-                        .flex_auto()
-                        .min_h(px(0.0))
-                        .px_5()
-                        .py(px(20.0))
-                        .child(view().gap_3().child(body)),
-                )
-                .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .justify_end()
-                        .gap_2()
-                        .px_5()
-                        .py(px(12.0))
-                        .flex_shrink_0()
-                        .border_t(px(1.0))
-                        .border_color(move || theme().border)
-                        .child(footer),
-                ),
-        )
-        .into_element()
+    // 全站唯一实现见 `ui::dialog_shell`（三段内衬 / 遮罩 / 阴影都按旧 `.dialog-container`）
+    crate::ui::dialog_shell(title, width, on_close, body, footer)
 }
 
-fn close_button(on_close: impl Fn() + 'static) -> AnyElement {
-    view()
-        .w(px(24.0))
-        .h(px(24.0))
-        .flex_row()
-        .items_center()
-        .justify_center()
-        .rounded(px(crate::ui::FIELD_RADIUS))
-        .cursor_pointer()
-        .hover(|s| s.bg(move || crate::ui::hover_bg()))
-        .on_press(move || on_close())
-        .child(
-            text("×")
-                .text_size(px(18.0))
-                .text_color(move || theme().muted_foreground),
-        )
-        .into_element()
-}
 
 fn footer_btns(btns: Vec<AnyElement>) -> Vec<AnyElement> {
     btns

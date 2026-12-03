@@ -19,7 +19,7 @@
 //! - 表格用 CSS grid 行：表头与每个数据行按「同一 depth 的同一 px 轨道串」布局
 //!   （`1fr`/`minmax()` 会按 track MAX 撑开，故轨道用 `on_layout` 实测宽现算）。
 
-use nsh_base::{alert_dialog, button, dialog, input, theme};
+use nsh_base::{alert_dialog, button, input, theme};
 use nsh_core::file_dialog::{FileFilter, SaveDialog};
 use nsh_core::prelude::*;
 use research_toolset_core::excel::{
@@ -1410,10 +1410,7 @@ fn empty_hint() -> AnyElement {
 
 // ─────────────────────── 弹窗外壳（旧 .dialog-overlay / .dialog-container） ───────────────────────
 
-/// 旧 `.dialog-container`：头（16px/600 + ×）/ 体（padding 20）/ 足（右贴按钮组）。
-///
-/// ⚠️ 体用 `.flex_auto()`（`flex:1 1 auto`）而非 `.flex_1()`（`flex:1 1 0`）——卡片只有
-/// `max_h` 没有确定高度，basis=0 会让体算成 0 高、表单被夹掉。详见 `fund.rs::modal` 注释。
+ /// 弹窗外壳：转调全站唯一的 `crate::ui::dialog_shell`（三段式 · 旧 `.dialog-container`）。
 fn modal(
     title: &'static str,
     width: f32,
@@ -1421,97 +1418,9 @@ fn modal(
     body: impl IntoElement,
     footer: Vec<AnyElement>,
 ) -> AnyElement {
-    let close_cancel = on_close.clone();
-    let close_backdrop = on_close.clone();
-    dialog()
-        .animation(ModalAnimation::Fade)
-        .on_cancel(move || close_cancel())
-        .flex_row()
-        .items_center()
-        .justify_center()
-        .child(
-            view()
-                .absolute()
-                .inset(px(0.0))
-                .bg(rgba(0x0000_0066))
-                .on_press(move || close_backdrop()),
-        )
-        .child(
-            view()
-                .w(px(width))
-                .max_w(percentage(0.9))
-                .max_h(percentage(0.9))
-                .flex_col()
-                .rounded(px(8.0))
-                .bg(move || theme().card)
-                .text_color(move || theme().card_foreground)
-                .overflow_hidden()
-                .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .pl(px(20.0))
-                        .pr(px(20.0))
-                        .py(px(16.0))
-                        .flex_shrink_0()
-                        .border_b(px(1.0))
-                        .border_color(move || theme().border)
-                        .child(
-                            text(title)
-                                .text_size(px(16.0))
-                                .font_weight(FontWeight(600)),
-                        )
-                        .child(close_button({
-                            let on_close = on_close.clone();
-                            move || on_close()
-                        })),
-                )
-                .child(
-                    scroll()
-                        .flex_auto()
-                        .min_h(px(0.0))
-                        .p(px(20.0))
-                        .child(view().gap(px(14.0)).child(body)),
-                )
-                .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .justify_end()
-                        .gap_2()
-                        .pl(px(20.0))
-                        .pr(px(20.0))
-                        .py(px(12.0))
-                        .flex_shrink_0()
-                        .border_t(px(1.0))
-                        .border_color(move || theme().border)
-                        .child(footer),
-                ),
-        )
-        .into_element()
+    crate::ui::dialog_shell(title, width, on_close, body, footer)
 }
 
-/// 旧 `.close-btn`（透明底 × 号）。
-fn close_button(on_close: impl Fn() + 'static) -> AnyElement {
-    view()
-        .w(px(24.0))
-        .h(px(24.0))
-        .flex_shrink_0()
-        .flex_row()
-        .items_center()
-        .justify_center()
-        .rounded(px(crate::ui::FIELD_RADIUS))
-        .cursor_pointer()
-        .hover(|s| s.bg(move || crate::ui::hover_bg()))
-        .on_press(move || on_close())
-        .child(
-            text("×")
-                .text_size(px(18.0))
-                .text_color(move || theme().muted_foreground),
-        )
-        .into_element()
-}
 
 /// 旧删除确认框（width 400；取消 / 确认删除）。
 fn delete_dialog(ctl: Ctl) -> AnyElement {

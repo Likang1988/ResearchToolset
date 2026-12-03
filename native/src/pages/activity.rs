@@ -31,7 +31,7 @@
 use std::path::{Path, PathBuf};
 
 use chrono::Local;
-use nsh_base::{alert_dialog, button, dialog, input, select, theme, SelectItem, SelectValue};
+use nsh_base::{alert_dialog, button, input, select, theme, SelectItem, SelectValue};
 use nsh_core::canvas::LineCap;
 use nsh_core::file_dialog::{FileFilter, OpenDialog, SaveDialog};
 use nsh_core::prelude::*;
@@ -591,10 +591,7 @@ fn placeholder_card(msg: impl Into<SharedString>, red: bool) -> AnyElement {
         .into_element()
 }
 
-/// 弹窗外壳（旧 `.dialog-overlay` + `.dialog-container`：max-width 90% / max-height 90vh，头/体/足）。
-///
-/// ⚠️ 体用 `.flex_auto()`（`flex:1 1 auto`）而非 `.flex_1()`（`flex:1 1 0`）——卡片只有
-/// `max_h` 没有确定高度，basis=0 会让体算成 0 高、表单被夹掉。详见 `fund.rs::modal` 注释。
+ /// 弹窗外壳：转调全站唯一的 `crate::ui::dialog_shell`（三段式 · 旧 `.dialog-container`）。
 fn modal(
     title: impl IntoReactive<SharedString> + Clone + 'static,
     width: f32,
@@ -602,91 +599,9 @@ fn modal(
     body: impl IntoElement,
     footer: Vec<AnyElement>,
 ) -> AnyElement {
-    let close_cancel = on_close.clone();
-    let close_backdrop = on_close.clone();
-    dialog()
-        .animation(ModalAnimation::Fade)
-        .on_cancel(move || close_cancel())
-        .flex_row()
-        .items_center()
-        .justify_center()
-        .child(
-            view()
-                .absolute()
-                .inset(px(0.0))
-                .bg(rgba(0x0000_0066))
-                .on_press(move || close_backdrop()),
-        )
-        .child(
-            view()
-                .w(px(width))
-                .max_w(percentage(0.9))
-                .max_h(percentage(0.9))
-                .rounded(px(8.0))
-                .bg(move || theme().card)
-                .text_color(move || theme().card_foreground)
-                .border(px(1.0))
-                .border_color(move || theme().border)
-                .overflow_hidden()
-                .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .px(px(20.0))
-                        .py(px(16.0))
-                        .flex_shrink_0()
-                        .border_b(px(1.0))
-                        .border_color(move || theme().border)
-                        .child(
-                            text(title)
-                                .text_size(px(FS_TITLE))
-                                .font_weight(FontWeight::SEMIBOLD),
-                        )
-                        .child(close_button(on_close)),
-                )
-                .child(
-                    scroll()
-                        .flex_auto()
-                        .min_h(px(0.0))
-                        .px(px(20.0))
-                        .py(px(20.0))
-                        .child(view().gap(px(12.0)).child(body)),
-                )
-                .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .justify_end()
-                        .gap_2()
-                        .px(px(20.0))
-                        .py(px(12.0))
-                        .flex_shrink_0()
-                        .border_t(px(1.0))
-                        .border_color(move || theme().border)
-                        .child(footer),
-                ),
-        )
-        .into_element()
+    crate::ui::dialog_shell(title, width, on_close, body, footer)
 }
 
-fn close_button(on_close: impl Fn() + 'static) -> AnyElement {
-    view()
-        .w(px(22.0))
-        .h(px(22.0))
-        .flex_row()
-        .items_center()
-        .justify_center()
-        .cursor_pointer()
-        .hover(|s| s.bg(move || crate::ui::hover_bg()))
-        .on_press(move || on_close())
-        .child(
-            text("×")
-                .text_size(px(20.0))
-                .text_color(move || theme().foreground),
-        )
-        .into_element()
-}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 表格皮（旧 `.table-frame` + `.data-table`）：grid 行，px 轨道，表头/数据同一 template
