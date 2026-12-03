@@ -8,6 +8,7 @@ mod pages;
 pub mod state;
 pub mod ui;
 
+mod assets_home;
 mod icons;
 
 use state::{AppCtx, PageId};

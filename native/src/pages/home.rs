@@ -1,7 +1,8 @@
 //! 主页：项目经费概览 + 项目进度概览（旧 React `HomePage.tsx` 逐条复刻）。
 //!
 //! 旧页结构（`.dsh-tmp/old-src/HomePage.tsx` + `fluent.css`「主页」段）：
-//! - 顶部 `.home-header`：高 340px 横幅（旧为 `header.png` 背景图横向拉伸铺满），
+//! - 顶部 `.home-header`：高 340px 横幅（旧为 `header.png` 背景图 `100% 100%` 横竖拉伸
+//!   铺满，图无底色、透明处透出 `--bg`；本壳内嵌同图 PNG 并用 `object_fit(Stretch)`），
 //!   左上 24/24 处「科研工具集」标题 28px/700/#111，右上 16/16 处 34×34 刷新按钮
 //!   （圆角 6、`--surface-translucent` 底、18px 圆弧刷新图标、`title="刷新"`）。
 //! - `.home-grid`：两栏 1fr/1fr、间距 16、内边距 16，并上叠页眉 32px（`margin-top:-32px`）。
@@ -21,7 +22,8 @@
 //! - 旧页订阅事件总线（项目/预算/支出/甘特变更）自动刷新 → 本壳 `computed` 订阅
 //!   `state::touch()`，任何页写库后自动重查；刷新按钮 = `state::refresh()`。
 //!
-//! 与旧页的差异见 `.dsh-tmp/home-tools-checklist.md`（页眉图无资产 → 渐变横幅；
+//! 与旧页的差异见 `.dsh-tmp/home-tools-checklist.md`（页眉图 = 旧 `public/header.png`
+//! 等比缩到 1850 宽后内嵌为 PNG `data:` URI，alpha 保留、生成脚本 `.dsh-tmp/mk_header.py`；
 //! 同步查询 → 无「正在加载主页数据…」瞬态；悬停阴影未画）。
 
 use nsh_base::{button};
@@ -70,9 +72,6 @@ const HEADER_H: f32 = 340.0;
 const OVERLAP: f32 = 32.0;
 /// `.home-grid { padding:16px }`
 const GRID_PAD: f32 = 16.0;
-/// 横幅底色（旧为 header.png，资产不在本分支 → 用同色系渐变等价）
-const BANNER_A: AdaptiveColor = AdaptiveColor::rgb(0xDCE9F7, 0x1B2836);
-const BANNER_B: AdaptiveColor = AdaptiveColor::rgb(0xF7FAFD, 0x242A31);
 
 // ─────────────────────────────── 视图模型 ───────────────────────────────
 
@@ -177,8 +176,11 @@ fn paint_refresh() -> Painter {
     p
 }
 
-/// 顶部横幅（旧 `.home-header`：340px、圆角无、`header.png` 背景铺满）。
-/// 本分支无 header.png 资产，用同色系对角渐变 + 两个半透明圆斑等价替代。
+/// 顶部横幅（旧 `.home-header`：高 340px、`background: url("/header.png") center /
+/// 100% 100% no-repeat` —— 横竖各自拉伸铺满、圆角无、**无底色**（透明处透出页面 `--bg`）。
+/// 横幅图构建期嵌为 PNG `data:` URI（`crate::assets_home`，保留 alpha），`image` 绝对定位
+/// 铺满 340 带 + `.object_fit(ResizeMode::Stretch)` 对应 `100% 100%`（`image` 默认 Cover，
+/// 会把 1850×959 的图裁成 340 高的中段）；底下垫一层页面底色，让透明区如旧页一样融入。
 fn header() -> AnyElement {
     view()
         .absolute()
@@ -188,33 +190,18 @@ fn header() -> AnyElement {
         .h(px(HEADER_H))
         .relative()
         .overflow_hidden()
-        .bg_linear_to_br()
-        .gradient_from(move || BANNER_A)
-        .gradient_to(move || BANNER_B)
-        // 装饰圆斑（等价于旧图的高光区）
+        .bg(move || PAGE_BG)
+        // header 图拉伸铺满（旧 `100% 100%`）：四边贴满 340 带。
         .child(
-            view()
+            image(SharedString::from(crate::assets_home::HEADER_DATA_URI))
+                .object_fit(ResizeMode::Stretch)
                 .absolute()
-                .right(px(24.0))
-                .top(px(40.0))
-                .size(px(240.0))
-                .rounded(px(999.0))
-                .bg(AdaptiveColor::new(
-                    hsla(0.578, 1.0, 1.0, 0.35),
-                    hsla(0.578, 0.6, 0.6, 0.12),
-                )),
-        )
-        .child(
-            view()
-                .absolute()
-                .right(px(200.0))
-                .top(px(150.0))
-                .size(px(180.0))
-                .rounded(px(999.0))
-                .bg(AdaptiveColor::new(
-                    hsla(0.578, 1.0, 1.0, 0.25),
-                    hsla(0.578, 0.6, 0.6, 0.10),
-                )),
+                .left(px(0.0))
+                .top(px(0.0))
+                .right(px(0.0))
+                .bottom(px(0.0))
+                .w_full()
+                .h_full(),
         )
         // 「科研工具集」：left 24 / top 24、28px/700、#111
         .child(

@@ -20,7 +20,7 @@
 ## 技术栈
 
 - **Native Shell (longbridge/nsh) 0.7.2** — 全平台原生 UI 框架；Windows 后端 Direct2D + DirectWrite，界面即 Rust 组件（signal/computed 细粒度响应），无 WebView
-- **nsh-core / nsh-base** — 布局（Taffy）、Plot 图表、dialog/select/alert_dialog、文件对话框等无皮基础件
+- **nsh-core / nsh-base** — 布局（Taffy）、Plot 图表、dialog/select/date-picker/alert_dialog、文件对话框等无皮基础件
 - **rusqlite 0.37**（bundled）/ **calamine 0.36** / **rust_xlsxwriter 0.97** / **chrono** / **thiserror 2** — 数据层（均在 core）
 - 业务逻辑独立 crate `research-toolset-core`（UI 无关），壳直连调用，**无 IPC**
 
@@ -39,6 +39,7 @@ ResearchToolset/
 │       ├── lib.rs            # 根组件：侧栏导航 + 页面装配 + 错误横幅 + 启动主题/起始页钩子
 │       ├── state.rs          # DbState 单例（便携/源码双路径+last_db.txt）+ AppCtx 信号协议
 │       ├── ui.rs             # 共享积木（卡片/页头/按钮/徽章/表单行/空状态）
+│       ├── assets_home.rs    # 主页横幅图（旧 public/header.png 缩至 1850 宽转 data: URI 构建期嵌入，生成脚本 .dsh-tmp/mk_header.py）
 │       └── pages/            # 10 页（home/projects/fund/progress/documents/outcomes/activity/budgeting/tools/settings）
 ├── database/                 # 开发环境数据库（迁移自动执行；nsh_theme.txt 持久化外观）
 ├── tests/                    # core 集成测试基准（fixtures/*.db、golden/schema.sql）
@@ -87,11 +88,11 @@ cargo run --example dump_project2_budget   # 导出示例项目预算
 
 ## 已知差异与 TODO（相对旧 Tauri 版）
 
-- 甘特：无拖拽排期/行排序/折叠持久化（表+表单+画布齐全，导出走 core 通道）
-- 日期输入为文本框（NSH 暂无稳定 Rust DatePicker 用法）；附件动作为居中奖窗（非贴行浮层）
-- 经费页导出参数取默认（汇总+分年度+万元开关）；比例分配未暴露
-- 文档页「导出附件打包」未做；下载附件重名走覆盖
-- 旧便携包 `portable/ResearchToolset.exe`（Tauri 版）已移除，需要请回 `main` 分支取
+- 日期输入已用 `nsh_base` 原生 `DatePicker`（日历弹层，`YYYY-MM-DD`）替换旧 `<input type="date">`，覆盖 6 页 15 处筛选/表单框（见 `ui::date_field`）；旧页文本框上的鼠标滚轮逐段步进未复刻（弹层选日即可，属旧页增强交互）。甘特内联日期格仍为文本框（旧页也是文本框+自绘日历小控件）。
+- 甘特：拖拽排期/改工期、行上下移、升级降级均已复刻；仅**折叠状态持久化**（旧页存 localStorage）未做，缩放级别同理——每次载入按数据重选。
+- 附件动作为居中奖窗（NSH 无贴行浮层锚定，等价 popover→modal 取舍）；下载附件重名走覆盖（旧页同行为）。
+- 单元格键盘 Tab 焦点链未做（旧页依赖浏览器原生 Tab；NSH 需自建焦点管理，鼠标路径不受影响）。
+- 旧便携包 `portable/ResearchToolset.exe`（Tauri 版）已移除，需要请回 `main` 分支取。
 
 ## 作者
 

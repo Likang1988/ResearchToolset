@@ -177,3 +177,32 @@ target 目录有并发锁（别的 agent 同时在跑时输出 `Blocking waiting
 - ✅ **进度页 `9月 10月 …` 已上屏**：前一日显示英文月名是 cargo「假 Finished」造成的旧产物，不是代码问题。
 
 
+
+## 实测补充（DatePicker 取代日期文本框 · 2026-12-03）
+
+- ✅ **`nsh_base` 有完整受控 `DatePicker`**（`date_picker()` builder / `DatePickerProps` / `DatePickerElement`，源码 `nsh-base-0.7.2/src/date_picker.rs`）。旧 README 说「NSH 暂无稳定 DatePicker 用法」已过时——它和 `select()` 同构：`#[component]` + `Scope<DatePickerEvent>`，builder 逐 prop，`Change(PickedDate)` 一个 arg 故 `.on_change(|p: &PickedDate| …)`。
+- ⚠️⚠️ **弹层必须串 `.popup_class(crate::ui::POPUP_CLASS)`，日历本体必须给全部分 class**：`Calendar` 组件**自身零样式**（源码明言 "with no look of its own"）——只给 `popup_class` 会渲染成裸数字竖排（星期表头显示 `0 1 2 3…` 即 weekday 索引，`render_item` 没给、行数按 `WEEKS=6` 硬排）。成品皮 = `ui::date_field` 内这套，要点：
+  - `render_item(|e: &CalendarEntry| …)`：Previous/Next=`‹›`，Weekday=`日一二三四五六`（entry.value=0..6，周日首），MonthToggle=`{}年{}月`（单月模式标题），Day=日号。**builder 上 `render_item` 直接收闭包**（`Option<Renderer<T>>` prop 自动收），不用手写 `Renderer::new`；`Renderer` 在 nsh-core prelude，不在 nsh_base。
+  - 尺寸链（**class 名一律连字符**：`flex-1`/`gap-2`，下划线不解析；**任意值必须带单位**：`w-[280]` 无效、`w-[20rem]` 有效）：`calendar_class("flex-col w-[20rem] gap-1")` → `month_class("flex-col flex-1")` → `row_class("flex-1")` → `item_class("flex-1 h-9 justify-center items-center rounded-md selected:bg-primary selected:text-primary-foreground data-outside:opacity-40 disabled:opacity-40")`。`data-outside:` 布尔变体被 tailwind 子集支持（上下月尾巴淡灰）。
+  - 弹层宽 = max(触发器宽, 内容宽)：日历定宽 20rem 即可撑开弹层，无需 popup_style。
+- **绑定 `YYYY-MM-DD` 字符串信号即可，core 层零改动**：`PickedDate.value: DateTime`（`Single`/`Range`，`NaiveDateTime`），`p.value.start()` 取日期，写回 `dt.format("%Y-%m-%d")`；清空走 `cleanable(true)` → `start()` 为 `None` → 写空串。受控：`.value(|| DatePickerValue::Controlled(DateTime::from(naive_date)))`，空值传 `DateTime::default()`。
+- ⚠️ **触发器要自绘皮**（和 select 一样）：`.trigger(view()…)`，弹层仍必须串 `.popup_class(POPUP_CLASS)`（纯 Rust 浮层无默认底色，同 select 的透明坑）。统一封装在 `ui::date_field(get,set,ph,height,width,on_set)` / 简形 `ui::date_input(sig,ph,width)`：`width<0`→`w_full`（表单全宽），`on_set` 每次选/清后回调。
+- **弹层默认即不透明、月历完整**（实拍 projects 筛选行 + activity 筛选行：`bg-popover` 生效，周末/上下月尾巴正常）。`first_day_of_week` 默认 0=周日（旧页 date.js 也是周日首），无需设。
+- **覆盖 6 页 15 处**：projects 筛选+表单、fund 筛选+支出表单、activity 筛选+表单、outcomes 筛选+表单、settings 日志筛选、progress 表单起止日期。甘特**内联日期格保留文本框**（旧页 gantt 内联/表单本就是 `input type=text`+自绘 dateField，非 `type=date`），不改。
+- 未复刻：旧 `<input type=date>` 的鼠标滚轮逐段步进（commit c17be51 加的增强）——弹层选日已覆盖主路径；滚轮步进需 `on_wheel` 自己解析段焦点，收益低。
+
+## 实测补充（主页横幅图嵌入 · 2026-12-03）
+
+- ⚠️ **nsh 图片加载对 `file:`/本地路径强制 `capabilities.fs.read` 授权**：nsh.json 未声明 → `image()` 拿到 file 路径后 **loader 静默拒读**（`image/loader.rs`：`MediaFiles.open` 返回 `PermissionDenied`，无 on_error 时不留痕迹 → 渲染区一片空底，别以为是「路径算错」而白查）。`asset:/` 需要改 nsh.json 注册资产目录（本项目禁改 nsh.json）。
+- ✅ **正解：`data:image/<type>;base64,…` URI 无权限门**——走 `Location::Data`（`decode_data_uri`），不经 `fs.read` 检查，构建期把资源嵌进源码即可。代价 = base64 体积。**（本条下半段的「转 JPEG 合适」结论已被推翻，见文末「主页页眉收官」：JPEG 丢 alpha → 透明区渲染成黑底，必须 PNG。）**
+- 生成脚本（现行）：`.dsh-tmp/mk_header.py` —— bundled Pillow 读 `.dsh-tmp/old-src/header.png`（= `cmd /c git show main:public/header.png 1> …` 取出的原件，3700×1918 RGBA），LANCZOS 等比缩到 1850×959、`PNG optimize + compress_level=9`（881KB）→ base64（1.18MB，含 `data:image/png;base64,` 前缀并入首块）→ `concat!(…)` 294 段写入 `native/src/assets_home.rs`。早先的 `database/header.jpg` + `.dsh-tmp/resize-jpg.ps1` 已废弃删除。
+- **主页横幅 `header()`**：图 `image(...).object_fit(ResizeMode::Stretch).absolute().left/top/right/bottom(0).w_full().h_full()` 铺满 340 带（对齐旧 CSS `background: url("/header.png") center / 100% 100% no-repeat`——旧图是「横竖各自拉伸铺满」，**NSH 的 `image` 默认 objectFit=Cover，会把中段裁出来、上下截断**，必须显式 `Stretch`）。底下垫 `bg(PAGE_BG)`（旧页 `.home-header` 无底色，横幅下方约 22% 像素本就全透明透出 `--bg`，别再压一层蓝底）。标题/刷新按钮仍是旧坐标（24/24 与 16/16），叠在图上。深色主题沿用同一张图（旧页 header.png 也不随主题切换）。
+
+## 实测补充（主页页眉收官：JPEG 黑底 + Cover 截断 · 2026-12-03 午）
+
+- 用户实拍对比旧版报三件：①横幅图**被截断显示不全**；②透明处**渲染成黑底**（和「项目经费概览／项目进度概览」标题叠成一片）；③标题与横幅**重叠**。逐条结案：
+  - ②根因 = 上一轮为省体积把 `header.png` 转成 **JPEG**（`assets_home.rs` 里 `data:image/jpeg`），JPEG 没有 alpha 通道，PIL `convert("RGB")` 把透明像素拍平成**纯黑**；NSH Windows 后端本身没问题（WIC `GUID_WICPixelFormat32bppBGRA` + `D2D1_ALPHA_MODE_PREMULTIPLIED`，`nsh-platform-windows\offscreen.rs:233/322`），**给 PNG 就正常透出底色**。→ 结论：带 alpha 的资源**只能 PNG 内嵌**，体积（881KB→1.18MB const）不是理由；要瘦身就降分辨率（3700→1850 宽，正好约等于 1:1 物理绘制宽），别转格式。
+  - ①根因 = `image` 的默认 `objectFit` 是 **Cover**（`nsh_core\style.rs:1926` 文档行："Images cover it by default"），1850×959 塞进 1184×340 的带子 → 按宽放大再上下裁。旧 CSS 的 `100% 100%` 是 CSS `object-fit: fill`，NSH 里 = **`.object_fit(ResizeMode::Stretch)`**（`ResizeMode` 在 prelude；`Styled` 有 `impl<T: Element> Styled for T`，所以 Image 上直接可用；tailwind 侧对应 `object-fill`）。
+  - ③不是布局 bug：`grid_top = HEADER_H - OVERLAP + GRID_PAD = 324` 与旧页完全一致（旧 `.home-grid{margin-top:-32px}` + `padding:16px`，`z-index:1` 在横幅之上）。黑底一去掉，标题就干净落在透明带上了。顺带把横幅底色从自造的 `BANNER_BG`（#F7FAFD）改回 `PAGE_BG`——旧页横幅压根没有底色。
+- 🛠 **查图片加载失败**：`windows_subsystem="windows"` 的壳用 `Start-Process -RedirectStandardError` 抓 `env_logger` 输出，`$env:RUST_LOG="warn"` 即得 `WARN nsh_platform_windows::image] image failed: unsupported image source …`。本次那条日志直接暴露出常量**缺 `data:image/png;base64,` 前缀**（`concat!` 首块被生成脚本漏掉）——`ImageSrc` 由字符串 `From` 而来时前缀必须由调用方带全，缺了就整个 URI 被当路径解析。生成内嵌资源后先断言前缀（`$t -match 'concat!\(\s+"data:image/png;base64,iVBOR'`）再构建。
+- 复现素材：`cmd /c git show main:public/header.png 1> .dsh-tmp\old-src\header.png`（PS 重定向会破坏二进制，必须 `cmd /c`）。验收图 `.dsh-tmp\x-home-header2.png`。
