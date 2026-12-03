@@ -70,7 +70,6 @@ const INFO_BG: u32 = 0xF0F6FF;
 const FS_LABEL: f32 = 13.0;
 const FS_CELL: f32 = 13.0;
 const FS_HEAD: f32 = 12.0;
-const FS_BTN_MENU: f32 = 13.0;
 const FS_TITLE: f32 = 16.0;
 
 /// 表格列：定宽（旧 th `width`）。
@@ -508,15 +507,6 @@ fn muted(value: impl IntoReactive<SharedString> + 'static, size: f32) -> View {
     )
 }
 
-fn divider() -> AnyElement {
-    view()
-        .h(px(1.0))
-        .my(px(4.0))
-        .mx(px(6.0))
-        .flex_shrink_0()
-        .bg(move || theme().border)
-        .into_element()
-}
 
 /// 旧 `.form-error`。
 fn form_error(text_value: impl Fn() -> String + 'static) -> AnyElement {
@@ -739,6 +729,8 @@ struct Ctl {
     picked: Signal<Vec<i64>>,
     // 行内附件菜单（-1 = 关闭）
     att_menu: Signal<i64>,
+    /// 附件菜单锚点（旧 `.voucher-menu` 的 left/top，取自 `PressEvent`）。
+    att_xy: Signal<(f32, f32)>,
     // 弹窗
     form: Signal<Option<Form>>,
     del_ask: Signal<Option<DeleteAsk>>,
@@ -1558,10 +1550,11 @@ fn voucher_btn(ctl: Ctl, row: RowVm) -> AnyElement {
             })
         })
         .active(|s| s.opacity(0.85))
-        .on_press({
+        .on_press_down({
             let r = row.clone();
-            move || {
+            move |e: &PressEvent| {
                 let open = ctl.att_menu.get_untracked() == r.id;
+                ctl.att_xy.set((e.page_position.x.0, e.page_position.y.0));
                 ctl.att_menu.set(if open { -1 } else { r.id });
             }
         })
@@ -1615,62 +1608,54 @@ fn voucher_btn(ctl: Ctl, row: RowVm) -> AnyElement {
         .into_element()
 }
 
-/// 行内附件菜单（旧 `.voucher-menu`：absolute 挂按钮下方，宽 ≥110）。
-fn voucher_menu(ctl: Ctl, row: RowVm) -> AnyElement {
-    let has = row.attachment.is_some();
-    view()
-        .absolute()
-        .top(px(30.0))
-        .left(px(-10.0))
-        .min_w(px(110.0))
-        .p_1()
-        .rounded(px(8.0))
-        .bg(move || theme().popover)
-        .text_color(move || theme().popover_foreground)
-        .border(px(1.0))
-        .border_color(move || theme().border)
-        .child(if has {
-            vec![
-                voucher_item(ctl, "查看", row.clone(), "view"),
-                voucher_item(ctl, "路径", row.clone(), "open_path"),
-                voucher_item(ctl, "下载", row.clone(), "download"),
-                voucher_item(ctl, "替换", row.clone(), "replace"),
-                divider(),
-                voucher_item(ctl, "删除", row.clone(), "delete"),
-            ]
+/// 附件菜单层（旧 `.voucher-menu-backdrop` + `.voucher-menu`：从按钮处定位、挂在**页面根**，
+/// 不再坐在表格的 `overflow_hidden()+scroll()` 里 → 不会被裁、也不会被后面的行盖住）。
+fn att_menu_layer(ctl: Ctl) -> AnyElement {
+    dynamic(move || {
+        let id = ctl.att_menu.get();
+        if id < 0 {
+            return view().into_element();
+        }
+        let Some(row) = ctl.filtered.get().into_iter().find(|r| r.id == id) else {
+            return view().into_element();
+        };
+        let (x, y) = ctl.att_xy.get();
+        let close = move || ctl.att_menu.set(-1);
+        let mut items: Vec<AnyElement> = Vec::new();
+        if row.attachment.is_some() {
+            for (label, act, danger) in [
+                ("查看", "view", false),
+                ("路径", "open_path", false),
+                ("下载", "download", false),
+                ("替换", "replace", false),
+            ] {
+                items.push(voucher_item(ctl, label, act, danger, row.clone(), close.clone()));
+            }
+            items.push(crate::ui::menu_divider());
+            items.push(voucher_item(ctl, "删除", "delete", true, row.clone(), close.clone()));
         } else {
-            vec![voucher_item(ctl, "上传附件", row.clone(), "upload")]
-        })
-        .into_element()
+            items.push(voucher_item(ctl, "上传附件", "upload", false, row.clone(), close.clone()));
+        }
+        overlay()
+            .child(crate::ui::menu_backdrop(close))
+            .child(crate::ui::menu_at(crate::ui::MenuKind::Voucher, x, y, items))
+            .into_element()
+    })
 }
 
-fn voucher_item(ctl: Ctl, label: &'static str, row: RowVm, action: &'static str) -> AnyElement {
-    view()
-        .w_full()
-        .flex_row()
-        .items_center()
-        .px(px(10.0))
-        .py(px(6.0))
-        .rounded(px(crate::ui::FIELD_RADIUS))
-        .cursor_pointer()
-        .hover(|s| s.bg(move || crate::ui::hover_bg()))
-        .active(|s| s.opacity(crate::ui::PRESS_OPACITY))
-        .on_press(move || {
-            ctl.att_menu.set(-1);
-            ctl.att_action(row.clone(), action);
-        })
-        .child(
-            text(label)
-                .text_size(px(FS_BTN_MENU))
-                .text_color(move || {
-                    if action == "delete" {
-                        adaptive(RED, RED)
-                    } else {
-                        theme().foreground
-                    }
-                }),
-        )
-        .into_element()
+/// 附件菜单条目 = `ui::menu_row`（点完先关菜单再执行，与旧页 `setAttachmentMenuFor(null)` 同序）。
+fn voucher_item(
+    ctl: Ctl,
+    label: &'static str,
+    action: &'static str,
+    danger: bool,
+    row: RowVm,
+    close: impl Fn() + Clone + 'static,
+) -> AnyElement {
+    crate::ui::menu_row(crate::ui::MenuKind::Voucher, label, danger, move || {
+        close();
+        ctl.att_action(row.clone(), action);
+    })
 }
 
 /// 一行活动（旧 `<tr>`）。
@@ -1698,7 +1683,6 @@ fn data_row(ctl: Ctl, tpl: String, r: RowVm) -> AnyElement {
             g_cell(r.location.clone(), false),
             g_cell(r.participants.clone(), false),
             view()
-                .relative()
                 .flex_row()
                 .items_center()
                 .justify_center()
@@ -1706,10 +1690,6 @@ fn data_row(ctl: Ctl, tpl: String, r: RowVm) -> AnyElement {
                 .border_b(px(1.0))
                 .border_color(move || theme().border.opacity(0.4))
                 .child(voucher_btn(ctl, for_menu.clone()))
-                .child(when(
-                    move || ctl.att_menu.get() == id,
-                    move || voucher_menu(ctl, for_menu.clone()),
-                ))
                 .into_element(),
         ],
         &tpl,
@@ -2034,6 +2014,7 @@ pub fn Page() -> impl IntoElement {
     let f_end = signal(String::new());
     let bounds_init = signal(false);
     let picked = signal(Vec::<i64>::new());
+    let att_xy = signal((0.0_f32, 0.0_f32));
     let att_menu = signal(-1_i64);
     let form = signal(None::<Form>);
     let del_ask = signal(None::<DeleteAsk>);
@@ -2066,6 +2047,7 @@ pub fn Page() -> impl IntoElement {
         bounds_init,
         picked,
         att_menu,
+        att_xy,
         form,
         del_ask,
         att_ask,
@@ -2112,5 +2094,6 @@ pub fn Page() -> impl IntoElement {
             move || ctl.form.get().is_some(),
             move || form_dialog(ctl),
         ))
+        .child(att_menu_layer(ctl))
         .into_element()
 }

@@ -337,3 +337,11 @@ target 目录有并发锁（别的 agent 同时在跑时输出 `Blocking waiting
   - ⚠️ **NSH 关键坑（本轮踩到，写死在这里）**：`nsh_base::button()` 是**组件**不是 builder —— 它内部把按下吞成 `ButtonEvent::Press`，`ButtonElement::on_press` 只收 `Fn()`，**没有坐标**，父层 `view().on_press_down(...)` 也**收不到**（事件不往上冒）。要在点击处挂菜单，必须把触发器画成**普通 `view()`**（本页 `.file-select-btn` 的皮手画一遍：描边 / 圆角 4 / `px_2` / `hover_bg` / `cursor_pointer`），用 `View::on_press_down(move |e: &PressEvent| …)` 取 `e.page_position`。
   - ⚠️ 第二个坑：绝对定位的浮层要包在 **`overlay()`** 里（= 铺满本页且不占布局的一层，清单页右键菜单同一写法）。直接 `.child(view().absolute()…)` 挂在一个 flex 列末尾的零尺寸 view 上，菜单会算到可视区外面去（第一次试就是这个症状：点了没反应，其实弹到窗口外了）。
   - ✅ 实拍：`.dsh-tmp\b4-docs-menu8-c.png`（文档页附件菜单：查看/路径/下载/替换/─/删除红，min-w 110、radius 8，从按钮处弹出，不被表格 `overflow_hidden` 裁）、`b4-docs-form-c.png`（表单窗三段式）、`b4-prog-dlg-c.png`（任务表单：头 16px + × + 可滚体 + 页脚蓝保存）。
+
+- **B5 · 行内附件/凭证菜单脱离表格滚动容器**（outcomes / activity / fund 三页同一写法）：旧页这三处都是 `.voucher-menu-backdrop`（`position:fixed;inset:0`）+ `.voucher-menu`（`position:fixed`，left/top = 按钮 rect），壳层此前抄成了**行内** `absolute`（挂在带 `overflow_hidden()` 的表格卡片里、`top:30 left:0`），实测被卡片裁切（最后一行的菜单只剩一条），也被后画的行盖住。现在：
+  - Ctx 多一支 `*_xy: Signal<(f32,f32)>` 锚点，触发器由 `.on_press(Fn())` 改 `.on_press_down(|e:&PressEvent| …)` 取 `e.page_position`（三页的触发按钮本来就是自绘 `view()`，不是 `Button` 组件，所以拿得到坐标 —— 文档页那枚因为是 `button()` 才要改成手画 view，见 B4）；
+  - 菜单内容全部转调 `ui::menu_at(MenuKind::Voucher, x, y, …)` + `ui::menu_row` + `ui::menu_divider`（min-w 110 / radius 8 / 条目 6·10 / 13px，全站一处定义），三页各自的 `*_menu()`/`*_item()`/局部 `divider()` 删除；
+  - 挂载点 = 页面根（`overlay()` 一层，与清单页右键菜单、文档页附件菜单同一写法），三页页尾各加 `.child(*_menu_layer(ctl))`；
+  - 顺带统一了两处旧偏差：fund 凭证菜单 min-w 96→110（旧 `.voucher-menu{min-width:110px}`，96 是壳层自己写的）、菜单条目字号 13 保持（旧 `.voucher-menu button{font-size:13px}`，与控件 12 不同，`MenuKind::Voucher` 已按此定义）。
+  - ⚠️ 有意保留的偏差：**锚点 = 鼠标按下的页面坐标**，旧页 = 按钮矩形左上角（`getBoundingClientRect`）。差半个按钮（约 14pt），换来的是不必为每行加 `on_layout` 记账；三页 + 文档页四处一致。旧页菜单贴右缘时也会被视口裁（无翻转逻辑），这里同样不翻转。
+  - ⏳ 本轮收工时工作站处于锁屏（`LogonUI` 在跑，GDI 截图整帧全黑），三页菜单的实拍验证留到解锁后补：成果/活动页点行内 📎、经费页支出子页点 📎、工具页树行右键。

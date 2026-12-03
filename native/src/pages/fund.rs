@@ -807,14 +807,6 @@ fn muted(value: impl IntoReactive<SharedString> + 'static, size: f32) -> View {
     )
 }
 
-fn divider() -> AnyElement {
-    view()
-        .h(px(1.0))
-        .flex_shrink_0()
-        .bg(move || theme().border)
-        .into_element()
-}
-
 /// 旧 .hint 红字（加载失败 / 操作失败提示）。
 fn error_note(prefix: &'static str, message: impl Fn() -> String + 'static) -> AnyElement {
     view()
@@ -1255,6 +1247,8 @@ struct Ctl {
     export_menu: Signal<bool>,
     /// 展开凭证菜单的行 id（-1 = 无）
     voucher_menu: Signal<i64>,
+    /// 凭证菜单锚点（旧 `.voucher-menu` 的 left/top，取自 `PressEvent`）。
+    voucher_xy: Signal<(f32, f32)>,
     sub_error: Signal<String>,
     confirming_delete: Signal<bool>,
     deleting: Signal<bool>,
@@ -1926,6 +1920,7 @@ pub fn Page() -> impl IntoElement {
     let sort_key = signal(SortKey::Date);
     let sort_asc = signal(false);
     let export_menu = signal(false);
+    let voucher_xy = signal((0.0_f32, 0.0_f32));
     let voucher_menu = signal(-1_i64);
     let sub_error = signal(String::new());
     let confirming_delete = signal(false);
@@ -2063,6 +2058,7 @@ pub fn Page() -> impl IntoElement {
         sort_asc,
         export_menu,
         voucher_menu,
+        voucher_xy,
         sub_error,
         confirming_delete,
         deleting,
@@ -2101,6 +2097,7 @@ pub fn Page() -> impl IntoElement {
         ))
         .child(dynamic(move || page_body(ctl)))
         .child(dialog_layer(ctl))
+        .child(voucher_menu_layer(ctl))
         .into_element()
 }
 
@@ -3124,7 +3121,6 @@ fn sub_row(ctl: Ctl, e: ExpenseVm) -> AnyElement {
     let id = e.id;
     let has_voucher = e.voucher.is_some();
     let missing = e.missing;
-    let item_for_menu = e.clone();
     grid_row(
         vec![
             view()
@@ -3150,15 +3146,11 @@ fn sub_row(ctl: Ctl, e: ExpenseVm) -> AnyElement {
             g_cell(e.date.clone().unwrap_or_default(), false, true, false),
             g_cell(e.remarks.clone().unwrap_or_default(), false, false, false),
             view()
-                .relative()
                 .flex_row()
                 .items_center()
                 .justify_center()
                 .min_w(px(0.0))
                 .child(voucher_btn(ctl, id, has_voucher, missing))
-                .child(when(move || ctl.voucher_menu.get() == id, move || {
-                    voucher_menu(ctl, item_for_menu.clone())
-                }))
                 .into_element(),
         ],
         X_COLS,
@@ -3192,8 +3184,9 @@ fn voucher_btn(ctl: Ctl, id: i64, has_voucher: bool, missing: bool) -> AnyElemen
         .cursor_pointer()
         .hover(|s| s.bg(move || crate::ui::hover_bg()))
         .active(|s| s.opacity(crate::ui::PRESS_OPACITY))
-        .on_press(move || {
+        .on_press_down(move |e: &PressEvent| {
             let open = ctl.voucher_menu.get_untracked() == id;
+            ctl.voucher_xy.set((e.page_position.x.0, e.page_position.y.0));
             ctl.voucher_menu.set(if open { -1 } else { id });
         })
         .child(
@@ -3212,61 +3205,55 @@ fn voucher_btn(ctl: Ctl, id: i64, has_voucher: bool, missing: bool) -> AnyElemen
         .into_element()
 }
 
-/// 行内凭证菜单（旧 .voucher-menu：查看/下载/替换/路径/─/删除 或 上传附件）。
-fn voucher_menu(ctl: Ctl, e: ExpenseVm) -> AnyElement {
-    let has = e.voucher.is_some();
-    view()
-        .absolute()
-        .top(px(26.0))
-        .left(px(0.0))
-        .min_w(px(96.0))
-        .p_1()
-        .gap(px(2.0))
-        .rounded(move || theme().radius)
-        .bg(move || theme().popover)
-        .text_color(move || theme().popover_foreground)
-        .border(px(1.0))
-        .border_color(move || theme().border)
-        .child(if has {
-            vec![
-                voucher_item(ctl, "查看", e.clone(), "view"),
-                voucher_item(ctl, "下载", e.clone(), "download"),
-                voucher_item(ctl, "替换", e.clone(), "replace"),
-                voucher_item(ctl, "路径", e.clone(), "open_path"),
-                divider(),
-                voucher_item(ctl, "删除", e.clone(), "delete"),
-            ]
+/// 凭证菜单层（旧 `.voucher-menu-backdrop` + `.voucher-menu`：从按钮处定位、挂在**页面根**，
+/// 不再坐在支出表的 `overflow_hidden()+scroll()` 里 → 不会被裁、也不会被后面的行盖住）。
+fn voucher_menu_layer(ctl: Ctl) -> AnyElement {
+    dynamic(move || {
+        let id = ctl.voucher_menu.get();
+        if id < 0 {
+            return view().into_element();
+        }
+        let Some(e) = ctl.filtered.get().into_iter().find(|e| e.id == id) else {
+            return view().into_element();
+        };
+        let (x, y) = ctl.voucher_xy.get();
+        let close = move || ctl.voucher_menu.set(-1);
+        let mut items: Vec<AnyElement> = Vec::new();
+        if e.voucher.is_some() {
+            // 旧 ExpenseManagementPage 的条目顺序：查看 / 下载 / 替换 / 路径 / ─ / 删除
+            for (label, act, danger) in [
+                ("查看", "view", false),
+                ("下载", "download", false),
+                ("替换", "replace", false),
+                ("路径", "open_path", false),
+            ] {
+                items.push(voucher_item(ctl, label, act, danger, e.clone(), close.clone()));
+            }
+            items.push(crate::ui::menu_divider());
+            items.push(voucher_item(ctl, "删除", "delete", true, e.clone(), close.clone()));
         } else {
-            vec![voucher_item(ctl, "上传附件", e.clone(), "upload")]
-        })
-        .into_element()
+            items.push(voucher_item(ctl, "上传附件", "upload", false, e.clone(), close.clone()));
+        }
+        overlay()
+            .child(crate::ui::menu_backdrop(close))
+            .child(crate::ui::menu_at(crate::ui::MenuKind::Voucher, x, y, items))
+            .into_element()
+    })
 }
 
-fn voucher_item(ctl: Ctl, label: &'static str, e: ExpenseVm, action: &'static str) -> AnyElement {
-    view()
-        .w_full()
-        .px_3()
-        .py(px(6.0))
-        .rounded(px(crate::ui::FIELD_RADIUS))
-        .cursor_pointer()
-        .hover(|s| s.bg(move || crate::ui::hover_bg()))
-        .active(|s| s.opacity(crate::ui::PRESS_OPACITY))
-        .on_press(move || {
-            ctl.voucher_menu.set(-1);
-            ctl.voucher_action(e.clone(), action);
-        })
-        .child(
-            text(label)
-                .text_size(px(13.0))
-                .text_color(move || {
-                    if action == "delete" {
-                        theme().destructive
-                    } else {
-                        theme().foreground
-                    }
-                }),
-        )
-        .into_element()
+/// 凭证菜单条目 = `ui::menu_row`（点完先关菜单再执行，与旧页同序）。
+fn voucher_item(
+    ctl: Ctl,
+    label: &'static str,
+    action: &'static str,
+    danger: bool,
+    e: ExpenseVm,
+    close: impl Fn() + Clone + 'static,
+) -> AnyElement {
+    crate::ui::menu_row(crate::ui::MenuKind::Voucher, label, danger, move || {
+        close();
+        ctl.voucher_action(e.clone(), action);
+    })
 }
 
 /// 旧底部统计表：分类统计 × 10 科目 + 合计（预算 / 支出，均万元）。

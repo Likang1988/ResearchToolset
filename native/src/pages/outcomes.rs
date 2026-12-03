@@ -487,17 +487,6 @@ fn plain_label(text_value: &'static str) -> AnyElement {
         .into_element()
 }
 
-/// 旧 `.voucher-menu-divider`（1px，margin 4px 6px）。
-fn divider() -> AnyElement {
-    view()
-        .h(px(1.0))
-        .flex_shrink_0()
-        .mx(px(6.0))
-        .my(px(4.0))
-        .bg(move || theme().border)
-        .into_element()
-}
-
 /// 旧 `.form-error`（#c62828 / #ffebee / #ef9a9a）。
 fn form_error(text_value: impl Fn() -> String + 'static) -> AnyElement {
     dynamic(move || {
@@ -765,6 +754,8 @@ struct Ctl {
     bounds_init: Signal<bool>,
     /// 行内附件菜单展开行（-1 = 无）。
     menu_for: Signal<i64>,
+    /// 附件菜单锚点（旧 `.voucher-menu` 的 left/top，来自按钮的 `PressEvent`）。
+    menu_xy: Signal<(f32, f32)>,
     dlg: Signal<Option<Dlg>>,
     /// `on_layout` 实测的表格宽（px 轨道现算）。
     table_w: Signal<f32>,
@@ -1539,7 +1530,6 @@ fn outcome_row(ctl: Ctl, o: OutcomeVm, last: bool) -> AnyElement {
     let tpl = ctl.tpl.get();
     let has = o.attachment.is_some();
     let missing = o.missing;
-    let for_menu = o.clone();
     grid_row(
         vec![
             g_box(
@@ -1561,7 +1551,7 @@ fn outcome_row(ctl: Ctl, o: OutcomeVm, last: bool) -> AnyElement {
             g_cell(o.publish_date.clone()),
             g_cell(o.journal.clone()),
             g_cell(o.description.clone()),
-            attach_cell(ctl, id, has, missing, for_menu),
+            attach_cell(ctl, id, has, missing),
         ],
         tpl.as_str(),
         32.0,
@@ -1574,18 +1564,13 @@ fn outcome_row(ctl: Ctl, o: OutcomeVm, last: bool) -> AnyElement {
 }
 
 /// 附件格（旧 `.voucher-cell`：relative + 居中 + 按钮 + 弹出菜单）。
-fn attach_cell(ctl: Ctl, id: i64, has: bool, missing: bool, for_menu: OutcomeVm) -> AnyElement {
+fn attach_cell(ctl: Ctl, id: i64, has: bool, missing: bool) -> AnyElement {
     view()
         .flex_row()
         .items_center()
         .justify_center()
-        .relative()
         .min_w(px(0.0))
         .child(attach_btn(ctl, id, has, missing))
-        .child(when(
-            move || ctl.menu_for.get() == id,
-            move || attach_menu(ctl, for_menu.clone()),
-        ))
         .into_element()
 }
 
@@ -1623,8 +1608,9 @@ fn attach_btn(ctl: Ctl, id: i64, has: bool, missing: bool) -> AnyElement {
         .tooltip(crate::ui::tip(text(title)))
         .cursor_pointer()
         .hover(|s| s.bg(move || theme().muted.opacity(0.5)))
-        .on_press(move || {
+        .on_press_down(move |e: &PressEvent| {
             let open = ctl.menu_for.get_untracked() == id;
+            ctl.menu_xy.set((e.page_position.x.0, e.page_position.y.0));
             ctl.menu_for.set(if open { -1 } else { id });
         })
         .child(
@@ -1643,60 +1629,56 @@ fn attach_btn(ctl: Ctl, id: i64, has: bool, missing: bool) -> AnyElement {
         .into_element()
 }
 
-/// 旧 `.voucher-menu`：有附件 = 查看 / 路径 / 下载 / 替换 / ─ / 删除；无附件 = 上传附件。
-fn attach_menu(ctl: Ctl, o: OutcomeVm) -> AnyElement {
-    let has = o.attachment.is_some();
-    view()
-        .absolute()
-        .top(px(30.0))
-        .left(px(0.0))
-        .min_w(px(110.0))
-        .p_1()
-        .z_index(100)
-        .rounded(move || theme().radius)
-        .bg(move || theme().popover)
-        .text_color(move || theme().popover_foreground)
-        .border(px(1.0))
-        .border_color(move || theme().border)
-        .child(if has {
-            vec![
-                attach_item(ctl, "查看", o.clone(), "view"),
-                attach_item(ctl, "路径", o.clone(), "open_path"),
-                attach_item(ctl, "下载", o.clone(), "download"),
-                attach_item(ctl, "替换", o.clone(), "replace"),
-                divider(),
-                attach_item(ctl, "删除", o.clone(), "delete"),
-            ]
+/// 附件菜单层（旧 `.voucher-menu-backdrop` + `.voucher-menu`：从按钮处定位、挂在**页面根**，
+/// 不再坐在表格的 `overflow_hidden()+scroll()` 里 → 不会被裁、也不会被后面的行盖住）。
+fn attach_menu_layer(ctl: Ctl) -> AnyElement {
+    dynamic(move || {
+        let id = ctl.menu_for.get();
+        if id < 0 {
+            return view().into_element();
+        }
+        let Some(o) = ctl.filtered.get().into_iter().find(|o| o.id == id) else {
+            return view().into_element();
+        };
+        let (x, y) = ctl.menu_xy.get();
+        let close = move || ctl.menu_for.set(-1);
+        let mut items: Vec<AnyElement> = Vec::new();
+        if o.attachment.is_some() {
+            for (label, act, danger) in [
+                ("查看", "view", false),
+                ("路径", "open_path", false),
+                ("下载", "download", false),
+                ("替换", "replace", false),
+            ] {
+                items.push(attach_item(ctl, label, act, danger, o.clone(), close.clone()));
+            }
+            items.push(crate::ui::menu_divider());
+            items.push(attach_item(ctl, "删除", "delete", true, o.clone(), close.clone()));
         } else {
-            vec![attach_item(ctl, "上传附件", o.clone(), "upload")]
-        })
-        .into_element()
+            items.push(attach_item(ctl, "上传附件", "upload", false, o.clone(), close.clone()));
+        }
+        overlay()
+            .child(crate::ui::menu_backdrop(close))
+            .child(crate::ui::menu_at(crate::ui::MenuKind::Voucher, x, y, items))
+            .into_element()
+    })
 }
 
-fn attach_item(ctl: Ctl, label: &'static str, o: OutcomeVm, action: &'static str) -> AnyElement {
-    let danger = action == "delete";
-    view()
-        .w_full()
-        .px(px(10.0))
-        .py(px(6.0))
-        .rounded(px(crate::ui::FIELD_RADIUS))
-        .cursor_pointer()
-        .hover(|s| s.bg(move || crate::ui::hover_bg()))
-        .active(|s| s.opacity(crate::ui::PRESS_OPACITY))
-        .on_press(move || ctl.attachment_action(o.clone(), action))
-        .child(
-            text(label)
-                .text_size(px(13.0))
-                .text_color(move || {
-                    if danger {
-                        theme().destructive
-                    } else {
-                        theme().foreground
-                    }
-                }),
-        )
-        .into_element()
+/// 附件菜单条目 = `ui::menu_row`（点完先关菜单再执行，与旧页 `setAttachmentMenuFor(null)` 同序）。
+fn attach_item(
+    ctl: Ctl,
+    label: &'static str,
+    action: &'static str,
+    danger: bool,
+    o: OutcomeVm,
+    close: impl Fn() + Clone + 'static,
+) -> AnyElement {
+    crate::ui::menu_row(crate::ui::MenuKind::Voucher, label, danger, move || {
+        close();
+        ctl.attachment_action(o.clone(), action);
+    })
 }
+
 
 /// 表体（旧 tbody：0 行 → 「暂无成果记录」colSpan 居中占位）。
 fn table_body(ctl: Ctl) -> Vec<AnyElement> {
@@ -1985,6 +1967,7 @@ pub fn Page() -> impl IntoElement {
     let f_start = signal(String::new());
     let f_end = signal(String::new());
     let bounds_init = signal(false);
+    let menu_xy = signal((0.0_f32, 0.0_f32));
     let menu_for = signal(-1_i64);
     let dlg = signal(None::<Dlg>);
     let table_w = signal(0_f32);
@@ -2021,6 +2004,7 @@ pub fn Page() -> impl IntoElement {
         f_end,
         bounds_init,
         menu_for,
+        menu_xy,
         dlg,
         table_w,
         tpl,
@@ -2069,6 +2053,7 @@ pub fn Page() -> impl IntoElement {
                 .into_element()]
         }))
         .child(dialog_layer(ctl))
+        .child(attach_menu_layer(ctl))
         .into_element()
 }
 
