@@ -14,7 +14,7 @@
 use std::path::{Path, PathBuf};
 
 use chrono::Local;
-use nsh_base::{alert_dialog, button, dialog as nsh_dialog, input, select, theme, SelectEntry, SelectItem};
+use nsh_base::{alert_dialog, input, select, theme, SelectEntry, SelectItem};
 use nsh_core::file_dialog::{FileFilter, OpenDialog, SaveDialog};
 use nsh_core::prelude::*;
 
@@ -244,67 +244,24 @@ fn confirm_delete(message: String, on_yes: impl FnOnce() + 'static) {
     });
 }
 
-/// 动作窗条目按钮（整行宽；danger 红字）。
-fn menu_button(
-    label: &'static str,
-    danger: bool,
-    on_press: impl Fn() + 'static,
-) -> impl IntoElement {
-    button()
-        .w_full()
-        .px_3()
-        .py(px(8.0))
-        .rounded(px(crate::ui::FIELD_RADIUS))
-        .items_center()
-        .hover(|s| s.bg(move || crate::ui::hover_bg()))
-        .active(|s| s.opacity(crate::ui::PRESS_OPACITY))
-        .on_press(on_press)
-        .child(
-            text(label)
-                .text_size(px(13.5))
-                .text_color(move || {
-                    if danger {
-                        theme().destructive
-                    } else {
-                        theme().card_foreground
-                    }
-                }),
-        )
-}
-
-/// 居中卡片模态（表单/附件动作窗）：区域进出控制显隐。
-fn modal(
-    open: Signal<bool>,
-    width: f32,
-    body: impl Fn() -> Vec<AnyElement> + 'static,
-) -> If {
-    when(open, move || {
-        nsh_dialog()
-            .on_cancel(move || open.set(false))
-            .flex_1()
-            .items_center()
-            .justify_center()
-            .child(
-                view()
-                    .absolute()
-                    .inset_0()
-                    .bg(crate::ui::dialog_mask())
-                    .on_press(move || open.set(false)),
-            )
-            .child(
-                view()
-                    .w(px(width))
-                    .max_w(percentage(0.9))
-                    .max_h(percentage(0.9))
-                    .gap_2()
-                    .p_4()
-                    .rounded(move || theme().radius)
-                    .bg(move || crate::ui::field_bg())
-                    .text_color(move || theme().foreground)
-                    .shadow_md()
-                    .overflow_hidden()
-                    .children(body()),
-            )
+/// 附件动作菜单层（旧 `.voucher-menu-backdrop` + `.voucher-menu`：**挂在页面根**、
+/// 由按钮位置定位，不在表格的滚动容器里 → 不会被 `overflow_hidden` 裁掉）。
+fn att_menu_layer(ctx: Ctx) -> AnyElement {
+    dynamic(move || {
+        if !ctx.att_open.get() {
+            return view().into_element();
+        }
+        let (x, y) = ctx.att_xy.get();
+        // `overlay()` = 铺满页面且不占布局的一层（清单页右键菜单同一写法）
+        overlay()
+            .child(crate::ui::menu_backdrop(move || ctx.att_open.set(false)))
+            .child(crate::ui::menu_at(
+                crate::ui::MenuKind::Voucher,
+                x,
+                y,
+                att_menu(ctx),
+            ))
+            .into_element()
     })
 }
 
@@ -327,8 +284,9 @@ struct Ctx {
     keyword: Signal<String>,
     filter_type: Signal<String>,
     selected: Signal<Vec<i64>>,
-    // 附件动作窗
+    // 附件动作菜单（旧 `.voucher-menu`：从按钮处定位弹出，故要记住锚点）
     att_open: Signal<bool>,
+    att_xy: Signal<(f32, f32)>,
     att_id: Signal<i64>,
     // 表单弹窗
     form_open: Signal<bool>,
@@ -467,42 +425,41 @@ fn upload_attachment(ctx: Ctx, id: i64) {
 const MISSING_HINT: &str =
     "该文档附件文件已被删除（可能为程序外操作）。\n可通过「替换」重新上传附件，或「删除」清理此附件记录。";
 
-/// 附件动作窗内容（按当前 att_id 现查现画）。
+/// 附件动作菜单（旧 `.voucher-menu`：条目只有 button，宽度自适应 min-width 110）。
 fn att_menu(ctx: Ctx) -> Vec<AnyElement> {
     let close = {
         let ctx = ctx;
         move || ctx.att_open.set(false)
     };
     let Some(d) = by_id(ctx.att_id.get()) else {
-        return vec![
-            text("文档记录不存在").text_size(px(13.5)).into_element(),
-            menu_button("关闭", false, close).into_element(),
-        ];
+        return vec![crate::ui::menu_row(
+            crate::ui::MenuKind::Voucher,
+            "关闭",
+            false,
+            close,
+        )];
     };
     let id = d.id;
-    let mut out: Vec<AnyElement> = vec![text("文档附件")
-        .text_size(px(15.0))
-        .font_weight(FontWeight::SEMIBOLD)
-        .into_element()];
+    let mut out: Vec<AnyElement> = Vec::new();
     match d.file_path.clone() {
         None => {
-            out.push(
-                menu_button("上传附件", false, move || upload_attachment(ctx, id)).into_element(),
-            );
+            out.push(crate::ui::menu_row(
+                crate::ui::MenuKind::Voucher,
+                "上传附件",
+                false,
+                move || {
+                    close();
+                    upload_attachment(ctx, id);
+                },
+            ));
         }
         Some(p) => {
-            out.push(
-                text(p.clone())
-                    .text_size(px(12.0))
-                    .text_color(move || theme().muted_foreground)
-                    .into_element(),
-            );
             {
                 // 查看
                 let p = p.clone();
                 let o = ctx.att_open;
                 out.push(
-                    menu_button("查看", false, move || {
+                    crate::ui::menu_row(crate::ui::MenuKind::Voucher, "查看", false, move || {
                         o.set(false);
                         if !Path::new(&p).is_file() {
                             show_alert("附件缺失", MISSING_HINT.to_string());
@@ -523,7 +480,7 @@ fn att_menu(ctx: Ctx) -> Vec<AnyElement> {
                 let p = p.clone();
                 let o = ctx.att_open;
                 out.push(
-                    menu_button("路径", false, move || {
+                    crate::ui::menu_row(crate::ui::MenuKind::Voucher, "路径", false, move || {
                         o.set(false);
                         if !Path::new(&p).is_file() {
                             show_alert("附件缺失", MISSING_HINT.to_string());
@@ -549,7 +506,7 @@ fn att_menu(ctx: Ctx) -> Vec<AnyElement> {
                 let p = p.clone();
                 let o = ctx.att_open;
                 out.push(
-                    menu_button("下载", false, move || {
+                    crate::ui::menu_row(crate::ui::MenuKind::Voucher, "下载", false, move || {
                         o.set(false);
                         if !Path::new(&p).is_file() {
                             show_alert("附件缺失", MISSING_HINT.to_string());
@@ -578,21 +535,22 @@ fn att_menu(ctx: Ctx) -> Vec<AnyElement> {
                     .into_element(),
                 );
             }
-            out.push(
-                menu_button("替换", false, move || upload_attachment(ctx, id)).into_element(),
-            );
-            out.push(
-                view()
-                    .h(px(1.0))
-                    .bg(move || theme().border)
-                    .into_element(),
-            );
+            out.push(crate::ui::menu_row(
+                crate::ui::MenuKind::Voucher,
+                "替换",
+                false,
+                move || {
+                    close();
+                    upload_attachment(ctx, id);
+                },
+            ));
+            out.push(crate::ui::menu_divider());
             {
                 // 删除附件：确认 → 删文件 + 路径置空
                 let p = p.clone();
                 let o = ctx.att_open;
                 out.push(
-                    menu_button("删除", true, move || {
+                    crate::ui::menu_row(crate::ui::MenuKind::Voucher, "删除", true, move || {
                         o.set(false);
                         let p = p.clone();
                         confirm_delete(
@@ -620,7 +578,7 @@ fn att_menu(ctx: Ctx) -> Vec<AnyElement> {
             }
         }
     }
-    out.push(menu_button("关闭", false, close).into_element());
+    let _ = close;
     out
 }
 
@@ -937,8 +895,14 @@ fn attach_cell(row: &DocRow, ctx: Ctx) -> View {
         .flex_shrink(0.0)
         .items_center()
         .tooltip(crate::ui::tip(text(tip)))
+        // 旧 `.voucher-menu` 的锚点 = 按钮矩形左上角。NSH 里 `Button` 组件的事件不带坐标
+        // （press 被它自己吞成 ButtonEvent），所以这格用 **view 手画成 `.file-select-btn` 的皮**
+        // 并在 `PressEvent` 里取页面坐标 —— 视觉上与别页的附件按钮一致。
         .child(
-            button()
+            view()
+                .flex_row()
+                .items_center()
+                .justify_center()
                 .px_2()
                 .py(px(4.0))
                 .rounded(px(crate::ui::FIELD_RADIUS))
@@ -946,9 +910,10 @@ fn attach_cell(row: &DocRow, ctx: Ctx) -> View {
                 .border_color(move || theme().input)
                 .cursor_pointer()
                 .hover(|s| s.bg(move || crate::ui::hover_bg()))
-                .active(|s| s.opacity(0.85))
-                .on_press(move || {
+                .active(|s| s.opacity(crate::ui::PRESS_OPACITY))
+                .on_press_down(move |e: &PressEvent| {
                     let ctx = ctx;
+                    ctx.att_xy.set((e.page_position.x.0, e.page_position.y.0));
                     ctx.att_id.set(id);
                     ctx.att_open.set(true);
                 })
@@ -1085,53 +1050,49 @@ fn file_row(ctx: Ctx) -> impl IntoElement {
     }))
 }
 
-/// 表单弹窗内容（打开时重建；字段绑定独立信号）。
-fn form_body(ctx: Ctx) -> Vec<AnyElement> {
-    vec![
-        dynamic(move || {
-            let title = if ctx.form_edit.get() > 0 {
-                "编辑文档信息"
-            } else {
-                "新增文档信息"
-            };
-            vec![text(title)
-                .text_size(px(16.0))
-                .font_weight(FontWeight::SEMIBOLD)
-                .into_element()]
-        }),
-        dynamic(move || match ctx.f_err.get() {
-            e if !e.is_empty() => vec![text(e)
-                .text_size(px(12.5))
-                .text_color(move || theme().destructive)
-                .into_element()],
-            _ => vec![],
-        }),
-        ui::form_row(
-            "文档名称 *",
-            text_box("请输入文档名称，必填", ctx.f_name, 460.0),
+/// 表单弹窗（旧 `DocumentFormDialog`：`.dialog-container` 520、`.dialog-header`「新增/编辑文档信息」、
+/// 体 = `.form-error` + 6 个 `.form-group`，页脚 取消 / primary-btn 保存）。外壳 = `ui::dialog_shell`。
+fn form_dialog(ctx: Ctx) -> AnyElement {
+    when(ctx.form_open, move || {
+        crate::ui::dialog_shell(
+            move || {
+                if ctx.form_edit.get() > 0 {
+                    "编辑文档信息"
+                } else {
+                    "新增文档信息"
+                }
+            },
+            520.0,
+            move || ctx.form_open.set(false),
+            view()
+                .gap(px(12.0))
+                .child(crate::ui::form_error(move || ctx.f_err.get()))
+                .child(ui::form_row(
+                    "文档名称 *",
+                    text_box("请输入文档名称，必填", ctx.f_name, 460.0),
+                ))
+                .child(ui::form_row(
+                    "文档类型",
+                    enum_select(ctx.f_type, &type_items(), 200.0, "文档类型"),
+                ))
+                .child(ui::form_row("版 本 号", text_box("请输入版本号", ctx.f_version, 460.0)))
+                .child(ui::form_row(
+                    "关 键 词",
+                    text_box("请输入关键词（用逗号分隔）", ctx.f_keywords, 460.0),
+                ))
+                .child(ui::form_row("文档描述", text_area("请输入文档描述", ctx.f_desc, 460.0)))
+                .child(ui::form_row("选择文件", file_row(ctx))),
+            crate::ui::footer_pair(
+                "取消",
+                "保存",
+                crate::ui::Kind::Primary,
+                || false,
+                move || ctx.form_open.set(false),
+                move || submit_form(ctx),
+            ),
         )
-        .into_element(),
-        ui::form_row(
-            "文档类型",
-            enum_select(ctx.f_type, &type_items(), 200.0, "文档类型"),
-        )
-        .into_element(),
-        ui::form_row("版 本 号", text_box("请输入版本号", ctx.f_version, 460.0)).into_element(),
-        ui::form_row(
-            "关 键 词",
-            text_box("请输入关键词（用逗号分隔）", ctx.f_keywords, 460.0),
-        )
-        .into_element(),
-        ui::form_row("文档描述", text_area("请输入文档描述", ctx.f_desc, 460.0)).into_element(),
-        ui::form_row("选择文件", file_row(ctx)).into_element(),
-        view()
-            .flex_row()
-            .justify_end()
-            .gap_2()
-            .child(ui::ghost_button("取消", move || ctx.form_open.set(false)))
-            .child(ui::primary_button("保存", move || submit_form(ctx)))
-            .into_element(),
-    ]
+    })
+    .into_element()
 }
 
 /// 表格主体（dynamic：随数据版本/筛选/勾选重绘）。
@@ -1242,6 +1203,7 @@ pub fn Page() -> impl IntoElement {
         filter_type: signal(ALL_TYPE.to_string()),
         selected: signal(Vec::new()),
         att_open: signal(false),
+        att_xy: signal((0.0, 0.0)),
         att_id: signal(0_i64),
         form_open: signal(false),
         form_edit: signal(0_i64),
@@ -1366,7 +1328,7 @@ pub fn Page() -> impl IntoElement {
                 .child(scroll().flex_1().min_h(px(0.0)).child(table_body(ctx))),
         )
         // 附件动作窗
-        .child(modal(ctx.att_open, 300.0, move || att_menu(ctx)))
+        .child(att_menu_layer(ctx))
         // 新增/编辑表单窗
-        .child(modal(ctx.form_open, 520.0, move || form_body(ctx)))
+        .child(form_dialog(ctx))
 }

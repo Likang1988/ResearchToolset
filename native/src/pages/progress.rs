@@ -42,7 +42,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use chrono::{Datelike, Local, NaiveDate, Utc, Weekday};
-use nsh_base::{alert_dialog, dialog, input, select, theme, SelectItem, SelectValue};
+use nsh_base::{alert_dialog, input, select, theme, SelectItem, SelectValue};
 use nsh_core::canvas::{CanvasTextAlign, CanvasTextBaseline};
 use nsh_core::file_dialog::{FileFilter, OpenDialog, SaveDialog};
 use nsh_core::prelude::*;
@@ -2038,145 +2038,109 @@ fn form_row(label: &'static str, inner: impl IntoElement) -> View {
         .child(view().flex_1().min_w(px(0.0)).child(inner))
 }
 
+/// 任务表单（旧甘特 `TASKSEDIT` 的完整编辑器 `openFullEditor`）。
+/// 外壳 = 全站唯一 `ui::dialog_shell`（三段式：头 16/600 + × / 体 p20 可滚 / 足右贴），
+/// 旧弹层是 jQueryGantt 自绘 lightbox，没有可对齐的 CSS，这里按全站弹窗皮统一。
 fn task_dialog(form: Form, draft: Draft, rev: Signal<u64>, tick: Signal<u64>, status: Signal<SharedString>) -> If {
     when(form.open, move || {
         let f = form.clone();
-        let d = draft.clone();
-        dialog()
-            .label("任务表单")
-            .on_cancel({
+        crate::ui::dialog_shell(
+            move || if form.is_new.get() { "新增任务" } else { "编辑任务" },
+            600.0,
+            {
                 let f2 = form.clone();
                 move || f2.open.set(false)
-            })
-            .flex_1()
-            .items_center()
-            .justify_center()
-            .child(
-                view()
-                    .absolute()
-                    .inset_0()
-                    .bg(rgba(0x00000066))
-                    .on_press({
-                        let f2 = form.clone();
-                        move || f2.open.set(false)
-                    }),
-            )
-            .child(
-                view()
-                    .w(px(600.0))
-                    .max_h(px(560.0))
-                    .gap_3()
-                    .p_5()
-                    .rounded(px(10.0))
-                    .bg(move || theme().card)
-                    .text_color(move || theme().card_foreground)
-                    .border(px(1.0))
-                    .border_color(move || theme().border)
-                    .child(
-                        text(move || if form.is_new.get() { "新增任务" } else { "编辑任务" })
-                            .text_size(px(18.0))
-                            .font_weight(FontWeight::SEMIBOLD),
-                    )
-                    .child(form_row("任务编码", field(f.code.clone(), "")))
-                    .child(form_row("任务名称 *", field(f.name.clone(), "任务名称")))
-                    .child(form_row(
-                        "开始日期",
-                        view()
-                            .flex_row()
-                            .items_center()
-                            .gap_2()
-                            .child(
-                                view()
-                                    .flex_1()
-                                    .min_w(px(0.0))
-                                    .child(crate::ui::date_field(
-                                        {
-                                            let s = f.start.clone();
-                                            move || s.get()
-                                        },
-                                        {
-                                            let s = f.start.clone();
-                                            move |v| s.set(v)
-                                        },
-                                        "YYYY-MM-DD",
-                                        30.0,
-                                        -1.0,
-                                        || {},
-                                    )),
-                            )
-                            .child(checkbox_row("里程碑", f.sm.clone())),
-                    ))
-                    .child(form_row(
-                        "结束日期",
-                        view()
-                            .flex_row()
-                            .items_center()
-                            .gap_2()
-                            .child(
-                                view()
-                                    .flex_1()
-                                    .min_w(px(0.0))
-                                    .child(crate::ui::date_field(
-                                        {
-                                            let s = f.end.clone();
-                                            move || s.get()
-                                        },
-                                        {
-                                            let s = f.end.clone();
-                                            move |v| s.set(v)
-                                        },
-                                        "YYYY-MM-DD",
-                                        30.0,
-                                        -1.0,
-                                        || {},
-                                    )),
-                            )
-                            .child(checkbox_row("里程碑", f.em.clone())),
-                    ))
-                    .child(form_row("工期(天)", field(f.dur.clone(), "")))
-                    .child(form_row(
-                        "状态",
-                        select_status(f.status.clone()),
-                    ))
-                    .child(form_row("进度(%)", field(f.prog.clone(), "")))
-                    .child(form_row("负责人", field(f.resp.clone(), "")))
-                    .child(form_row("描述", field(f.desc.clone(), "")))
-                    .child(
-                        view()
-                            .flex_row()
-                            .items_center()
-                            .gap_2()
-                            .child(view().flex_1().min_w(px(0.0)).child(
-                                dynamic(move || {
-                                    let err = form.error.get();
-                                    match err {
-                                        Some(e) => text(e.to_string())
-                                            .text_size(px(12.5))
-                                            .text_color(rgb(0xD13438).to_hsla())
-                                            .into_element(),
-                                        None => view().into_element(),
-                                    }
-                                })
-                            ))
-                            .child(ui::ghost_button("取消", {
-                                let f2 = form.clone();
-                                move || f2.open.set(false)
-                            }))
-                            .child(ui::primary_button("保存", {
-                                let f2 = form.clone();
-                                let d2 = draft.clone();
-                                move || match f2.save(&d2) {
-                                    Some(e) => f2.error.set(Some(e)),
-                                    None => {
-                                        f2.open.set(false);
-                                        bump(rev);
-                                        bump(tick);
-                                        status.set("".into());
-                                    }
-                                }
-                            })),
-                    ),
-            )
+            },
+            view()
+                .gap(px(12.0))
+                .child(crate::ui::form_error(move || {
+                    form.error.get().map(|e| e.to_string()).unwrap_or_default()
+                }))
+                .child(form_row("任务编码", field(f.code.clone(), "")))
+                .child(form_row("任务名称 *", field(f.name.clone(), "任务名称")))
+                .child(form_row(
+                    "开始日期",
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            view()
+                                .flex_1()
+                                .min_w(px(0.0))
+                                .child(crate::ui::date_field(
+                                    {
+                                        let s = f.start.clone();
+                                        move || s.get()
+                                    },
+                                    {
+                                        let s = f.start.clone();
+                                        move |v| s.set(v)
+                                    },
+                                    "YYYY-MM-DD",
+                                    30.0,
+                                    -1.0,
+                                    || {},
+                                )),
+                        )
+                        .child(checkbox_row("里程碑", f.sm.clone())),
+                ))
+                .child(form_row(
+                    "结束日期",
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            view()
+                                .flex_1()
+                                .min_w(px(0.0))
+                                .child(crate::ui::date_field(
+                                    {
+                                        let s = f.end.clone();
+                                        move || s.get()
+                                    },
+                                    {
+                                        let s = f.end.clone();
+                                        move |v| s.set(v)
+                                    },
+                                    "YYYY-MM-DD",
+                                    30.0,
+                                    -1.0,
+                                    || {},
+                                )),
+                        )
+                        .child(checkbox_row("里程碑", f.em.clone())),
+                ))
+                .child(form_row("工期(天)", field(f.dur.clone(), "")))
+                .child(form_row("状态", select_status(f.status.clone())))
+                .child(form_row("进度(%)", field(f.prog.clone(), "")))
+                .child(form_row("负责人", field(f.resp.clone(), "")))
+                .child(form_row("描述", field(f.desc.clone(), ""))),
+            crate::ui::footer_pair(
+                "取消",
+                "保存",
+                crate::ui::Kind::Primary,
+                || false,
+                {
+                    let f2 = form.clone();
+                    move || f2.open.set(false)
+                },
+                {
+                    let f2 = form.clone();
+                    let d2 = draft.clone();
+                    move || match f2.save(&d2) {
+                        Some(e) => f2.error.set(Some(e)),
+                        None => {
+                            f2.open.set(false);
+                            bump(rev);
+                            bump(tick);
+                            status.set("".into());
+                        }
+                    }
+                },
+            ),
+        )
     })
 }
 

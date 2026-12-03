@@ -1734,6 +1734,11 @@ fn form_dialog(ctl: Ctl) -> AnyElement {
     let body = view()
         .gap(px(12.0))
         .child(form_error(move || ctl.form_str(|f| f.error.clone())))
+        // 旧 `{isLoadingDetail && <div className="form-info">正在加载成果数据…</div>}`
+        .child(crate::ui::form_info(
+            move || matches!(ctl.dlg.get(), Some(Dlg::Form(f)) if f.loading),
+            "正在加载成果数据…",
+        ))
         .child(f_row(
             "成果名称 *",
             field(

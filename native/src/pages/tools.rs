@@ -27,7 +27,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use nsh_base::{button, dialog, input};
+use nsh_base::input;
 use nsh_core::element::ImageSrc;
 use nsh_core::file_dialog::{FileFilter, OpenDialog, SaveDialog};
 use nsh_core::prelude::*;
@@ -40,7 +40,8 @@ use research_toolset_core::services::tree_list::{self, TreeListNode};
 /// `--bg`
 const PAGE_BG: AdaptiveColor = AdaptiveColor::rgb(0xF5F5F5, 0x202020);
 /// `--surface`
-const SURFACE: AdaptiveColor = AdaptiveColor::rgb(0xFFFFFF, 0x232323);
+/// 与 `ui::field_bg()` 同值（旧 `--surface`：浅 `#fff` / 深 `#2c2e31`）。
+const SURFACE: AdaptiveColor = AdaptiveColor::rgb(0xFFFFFF, 0x2C_2E_31);
 /// `--border` rgba(0,0,0,.1)（压在白/浅灰上 ≈ #E6E6E6）
 const BORDER: AdaptiveColor = AdaptiveColor::rgb(0xE6E6E6, 0x3F3F3F);
 /// `--text`
@@ -889,198 +890,98 @@ fn tree_view(ctl: TreeCtl, on_back: impl Fn() + 'static) -> AnyElement {
         .into_element()
 }
 
-/// 旧页 `MultiChildDialog`（`.dialog-overlay` + `.dialog-container` 宽 420）。
+/// 旧页 `MultiChildDialog`（`.dialog-overlay` + `.dialog-container` 宽 420，`.dialog-body` 里
+/// 一行提示 + 160 高多行框；页脚 取消 / primary-btn「确定」）。外壳 = 全站唯一 `ui::dialog_shell`。
 fn multi_dialog(ctl: TreeCtl) -> AnyElement {
     when(move || ctl.multi_open.get(), {
         let ctl = ctl.clone();
         move || {
             let ctl_ok = ctl.clone();
-            let ctl_cancel = ctl.clone();
-            let ctl_head = ctl.clone();
             let ctl_body = ctl.clone();
-            dialog()
-                .on_cancel({
+            crate::ui::dialog_shell(
+                "添加多个标题",
+                420.0,
+                {
                     let c = ctl.clone();
                     move || c.multi_open.set(false)
-                })
-                .flex_1()
-                .items_center()
-                .justify_center()
-                .child(
-                    view()
-                        .absolute()
-                        .inset(px(0.0))
-                        .bg(rgba(0x00000066))
-                        .on_press({
-                            let c = ctl.clone();
-                            move || c.multi_open.set(false)
-                        }),
-                )
-                .child(
-                    view()
-                        .w(px(420.0))
-                        .rounded(px(8.0))
-                        .bg(move || SURFACE)
-                        .shadow_lg()
-                        .child(
-                            // .dialog-header
-                            view()
-                                .flex_row()
-                                .items_center()
-                                .justify_between()
-                                .px(px(20.0))
-                                .py(px(16.0))
-                                .border_b(px(1.0))
-                                .border_color(move || BORDER)
-                                .child(
-                                    text("添加多个标题")
-                                        .text_size(px(16.0))
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(move || TEXT),
-                                )
-                                .child(
-                                    button()
-                                        .h(px(24.0))
-                                        .px(px(4.0))
-                                        .flex_row()
-                                        .items_center()
-                                        .justify_center()
-                                        .cursor_pointer()
-                                        .hover(|s| s.bg(HOVER_BG))
-                                        .on_press({
-                                            let c = ctl_head.clone();
-                                            move || c.multi_open.set(false)
-                                        })
-                                        .child(
-                                            text("×")
-                                                .text_size(px(20.0))
-                                                .text_color(move || TEXT),
-                                        ),
-                                ),
-                        )
-                        .child(
-                            // .dialog-body
-                            view()
-                                .p_5()
-                                .gap(px(8.0))
-                                .child(
-                                    text("键入标题文本，然后针对每个新标题按 Enter 键(T):")
-                                        .text_size(px(FS))
-                                        .text_color(move || MUTED),
-                                )
-                                .child(
-                                    input()
-                                        .value(move || ctl_body.multi_text.get().clone())
-                                        .on_change(move |t: &str| {
-                                            ctl_body.multi_text.set(t.to_string())
-                                        })
-                                        .multiline(true)
-                                        .placeholder("标题1\n标题2\n标题3")
-                                        .w_full()
-                                        .h(px(160.0))
-                                        .p_2()
-                                        .rounded(px(crate::ui::FIELD_RADIUS))
-                                        .border(px(1.0))
-                                        .border_color(move || BORDER)
-                                        .bg(crate::ui::field_bg())
-                                        .text_color(move || TEXT)
-                                        .text_size(px(FS))
-                                        .focus(|s| s.border_color(ACCENT)),
-                                ),
-                        )
-                        .child(
-                            // .dialog-footer
-                            view()
-                                .flex_row()
-                                .items_center()
-                                .justify_end()
-                                .px(px(20.0))
-                                .py(px(12.0))
-                                .gap_2()
-                                .border_t(px(1.0))
-                                .border_color(move || BORDER)
-                                .child(btn("取消", Kind::Default, || false, {
-                                    let c = ctl_cancel.clone();
-                                    move || c.multi_open.set(false)
-                                }))
-                                .child(btn("确定", Kind::Primary, || false, move || {
-                                    let titles: Vec<String> = ctl_ok
-                                        .multi_text
-                                        .get()
-                                        .split('\n')
-                                        .map(|s| s.trim().to_string())
-                                        .filter(|s| !s.is_empty())
-                                        .collect();
-                                    ctl_ok.multi_open.set(false);
-                                    if !titles.is_empty() {
-                                        add_children(&ctl_ok, titles);
-                                    }
-                                })),
-                        ),
-                )
+                },
+                view()
+                    .gap(px(8.0))
+                    .child(
+                        text("键入标题文本，然后针对每个新标题按 Enter 键(T):")
+                            .text_size(px(FS))
+                            .text_color(move || MUTED),
+                    )
+                    .child(
+                        input()
+                            .value(move || ctl_body.multi_text.get().clone())
+                            .on_change(move |t: &str| ctl_body.multi_text.set(t.to_string()))
+                            .multiline(true)
+                            .placeholder("标题1\n标题2\n标题3")
+                            .w_full()
+                            .h(px(160.0))
+                            .p_2()
+                            .rounded(px(crate::ui::FIELD_RADIUS))
+                            .border(px(1.0))
+                            .border_color(move || BORDER)
+                            .bg(crate::ui::field_bg())
+                            .text_color(move || TEXT)
+                            .text_size(px(FS))
+                            .focus(|s| s.border_color(ACCENT)),
+                    ),
+                vec![
+                    btn("取消", Kind::Default, || false, {
+                        let c = ctl.clone();
+                        move || c.multi_open.set(false)
+                    }),
+                    btn("确定", Kind::Primary, || false, move || {
+                        let titles: Vec<String> = ctl_ok
+                            .multi_text
+                            .get()
+                            .split('\n')
+                            .map(|t| t.trim().to_string())
+                            .filter(|t| !t.is_empty())
+                            .collect();
+                        ctl_ok.multi_open.set(false);
+                        if !titles.is_empty() {
+                            add_children(&ctl_ok, titles);
+                        }
+                    }),
+                ],
+            )
         }
     })
     .into_element()
 }
 
-/// 旧页右键「重命名」菜单（`.tl-menu-backdrop` + `.tl-menu`）。
+/// 旧页右键「重命名」菜单（`.tl-menu-backdrop` + `.tl-menu`）＝ `ui::MenuKind::Timeline`。
 fn context_menu(ctl: TreeCtl) -> AnyElement {
     dynamic(move || match ctl.menu.get() {
         None => view().into_element(),
         Some((x, y, id)) => view()
-            .child(
-                view()
-                    .absolute()
-                    .inset(px(0.0))
-                    .bg(rgba(0x00000001))
-                    .on_press({
+            .child(crate::ui::menu_backdrop({
+                let c = ctl.clone();
+                move || c.menu.set(None)
+            }))
+            .child(crate::ui::menu_at(
+                crate::ui::MenuKind::Timeline,
+                x,
+                y,
+                vec![crate::ui::menu_row(
+                    crate::ui::MenuKind::Timeline,
+                    "重命名",
+                    false,
+                    {
                         let c = ctl.clone();
-                        move || c.menu.set(None)
-                    })
-                    .on_context_menu({
-                        let c = ctl.clone();
-                        move |_: &ContextMenuEvent| c.menu.set(None)
-                    }),
-            )
-            .child(
-                view()
-                    .absolute()
-                    .left(px(x))
-                    .top(px(y))
-                    .min_w(px(100.0))
-                    .p_1()
-                    .rounded(px(6.0))
-                    .border(px(1.0))
-                    .border_color(move || BORDER)
-                    .bg(move || SURFACE)
-                    .shadow_md()
-                    .child(
-                        button()
-                            .w_full()
-                            .px(px(10.0))
-                            .py(px(6.0))
-                            .flex_row()
-                            .items_center()
-                            .rounded(px(crate::ui::FIELD_RADIUS))
-                            .cursor_pointer()
-                            .hover(|s| s.bg(HOVER_BG))
-                            .active(|s| s.opacity(crate::ui::PRESS_OPACITY))
-                            .on_press({
-                                let c = ctl.clone();
-                                move || {
-                                    // 旧页 doRename：选中该行并聚焦行内输入框
-                                    // （NSH 无按行 ElementRef 口，聚焦这步未做）
-                                    c.selected.set(Some(id));
-                                    c.menu.set(None);
-                                }
-                            })
-                            .child(
-                                text("重命名")
-                                    .text_size(px(FS))
-                                    .text_color(move || TEXT),
-                            ),
-                    ),
-            )
+                        move || {
+                            // 旧页 doRename：选中该行并聚焦行内输入框
+                            // （NSH 无按行 ElementRef 口，聚焦这步未做）
+                            c.selected.set(Some(id));
+                            c.menu.set(None);
+                        }
+                    },
+                )],
+            ))
             .into_element(),
     })
 }
