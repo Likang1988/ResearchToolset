@@ -296,3 +296,13 @@ target 目录有并发锁（别的 agent 同时在跑时输出 `Blocking waiting
 - ⚠️ **面板类容器不动**（仍是 `theme().radius`=8）：卡片 `ui::card()`、弹窗外壳（fund/activity/outcomes `modal`、projects `form_dialog`/`confirm_dialog`、settings `dialog_frame`、progress `task_dialog`）、表格外框（`table_frame`/`table_card`/`logs_body`）、菜单外壳（`voucher_menu`/`attach_menu`/`export_dropdown`/tools `context_menu`）、筛选条容器（`filter_bar`/`sub_filter`/`fund_toolbar`）。理由：旧 CSS 里这些就是 `var(--radius)`（`.card` / `.dialog-container` / `.context-menu` / `.table-frame` / `.expense-filter`）。用户这轮点的是「框（控件）」，不是卡片。
 - 也没动的：侧栏导航项 / 折叠键（6，旧 `.nav-item{border-radius:6px}`）、复选框 3、进度页甘特一切（jQueryGantt 复刻域）、tooltip 气泡 6（非控件、旧页无对应类）。
 - 🛠 **量弧度的探针（可复用）**：`.dsh-tmp\corner.py <png> <x0> <y0> <x1> <y1> blue|gray` —— 在该区域内按颜色找形状，输出「顶行最左墨点相对左缘的进位」`inset_top` / `inset_left`；圆角为 r 的圆角矩形，这两值 ≈ r（物理 px）。验收实测：新增项目按钮 5/5、关键词框 6/5、类别下拉 6/5、两个日期框 6/5、经费页项目下拉 5/5、文档页关键词框 5/5（DPI 1.75 下 4pt≈7 物理 px，抗锯齿把边吃掉 1~2）。配套 `.dsh-tmp\zoom.py <png> <out> x0 y0 x1 y1 scale`（NEAREST 放大看角）与 `.dsh-tmp\radius-scan.py`（列出全部 `.rounded(` 及其所在函数名，分类用）。
+
+
+## 实测补充（控件底色全站统一 = --surface · 2026-12-04）
+
+- 用户：「有些框的底色是灰的，有的是白的，有点又是透明的，给他们统一起来」。实测三种来源（同一浅色主题）：`theme().background`=#FFFFFF、`theme().card`=#F5F5F5、`theme().input`=**#A3A3A3**（中灰！经费/成果/进度三页的 `field()` 一直在用它当底），文档页两处下拉触发框压根没写底 → 透明。
+- 旧 CSS 真值：表单/筛选框一律 `background-color:var(--surface)`（浅 `#fff` / 深 `#2c2e31`，见 `.form-group input` / `.project-selector` / `.file-select-btn`）；只读态另有规定 `input.disabled-input{background:var(--header-bg)}`（`#eee` / `#2e3033`）与 `.export-spin:disabled{background:var(--hover)}`；`.bt-input` / `.tl-input`（表内行内编辑）旧页**本来就是透明**，hover/focus 才上 `--surface`。
+- ✅ 新增唯一真源：`ui::field_bg()` = `adaptive(0xFFFFFF, 0x2C2E31)`、`ui::field_bg_readonly()` = `adaptive(0xEEEEEE, 0x2E3033)`。**所有输入框 / 多行框 / 下拉触发框 / 日期触发框 / 数字 spin 的填充**改吃 `field_bg()`（24 处，含文档页两个原本透明的下拉触发框，`.bg()` 补在 `.rounded()` 之后、`.hover()` 之前，hover 变底仍生效）；带只读语义的 `field(readonly)`（fund / outcomes）用 `move || if ro_bg() { field_bg_readonly() } else { field_bg() }`（在 `input()` 链之前先 `let ro_bg = readonly.clone();`，链里 `readonly` 会被 `.readonly()` / `.text_color()` 搬走）。
+- ✅ 按钮皮一起收：`ui::btn` 的 `Kind::Normal | Kind::File` 底从 `theme().card` 改成 `field_bg()` —— 旧 CSS `button{background-color:var(--surface)}`，之前实测「白卡底 + #F5F5F5 按钮」正是用户说的灰白不分；`Kind::Filter` 保持 #F5F5F5（旧 `.expense-filter button{background:var(--bg)}`）。
+- 有意保留的透明（不是漏网）：预算编制表内格 `budgeting::cell_input`、工具页树行内改名 `tools::node_row` 的 input、甘特行内格 —— 旧 `.bt-input` / `.tl-input` 就是「透明 + hover/focus 才上底」，本轮把它们的 hover/focus 底也统一成 `field_bg()`。
+- 🛠 实测方法：`Image.open(...).getpixel((x,y))` 直接点选控件内部（避开文字与边框），配合 `bg-projects.png` / `bg-fund.png`；像素结论：控件底 255,255,255，卡片底 245,245,245，Primary 按钮 (0,120,212)=#0078D4 未被波及。

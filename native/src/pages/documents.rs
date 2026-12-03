@@ -72,7 +72,7 @@ fn text_box(placeholder: &'static str, sig: Signal<String>, width: f32) -> Input
         .rounded(px(crate::ui::FIELD_RADIUS))
         .border(px(1.0))
         .border_color(move || theme().input)
-        .bg(move || theme().background)
+        .bg(crate::ui::field_bg())
         .text_color(move || theme().foreground)
 }
 
@@ -91,7 +91,7 @@ fn text_area(placeholder: &'static str, sig: Signal<String>, width: f32) -> Inpu
         .rounded(px(crate::ui::FIELD_RADIUS))
         .border(px(1.0))
         .border_color(move || theme().input)
-        .bg(move || theme().background)
+        .bg(crate::ui::field_bg())
         .text_color(move || theme().foreground)
 }
 
@@ -137,6 +137,7 @@ fn enum_select(
                 .rounded(px(crate::ui::FIELD_RADIUS))
                 .border(px(1.0))
                 .border_color(move || theme().input)
+                .bg(crate::ui::field_bg())
                 .hover(|s| s.bg(move || theme().accent))
                 .overflow_hidden()
                 .child(text(move || sig.get()).text_size(px(13.0)).text_color(move || theme().foreground))
@@ -1017,6 +1018,7 @@ fn project_select(ctx: Ctx) -> AnyElement {
                     .rounded(px(crate::ui::FIELD_RADIUS))
                     .border(px(1.0))
                     .border_color(move || theme().input)
+                    .bg(crate::ui::field_bg())
                     .hover(|s| s.bg(move || theme().accent))
                     .overflow_hidden()
                     .child(text(label).text_size(px(13.0)).text_color(move || theme().foreground))

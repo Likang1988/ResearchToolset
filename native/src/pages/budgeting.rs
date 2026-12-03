@@ -1173,7 +1173,7 @@ fn cell_input(
         .text_color(move || theme().foreground)
         .border_color(move || theme().border.opacity(0.0))
         .hover(|s| {
-            s.bg(move || theme().card)
+            s.bg(move || crate::ui::field_bg())
                 .border_color(move || theme().border)
         });
     if right {
@@ -1716,9 +1716,9 @@ fn spin(
             let enabled = enabled.clone();
             move || {
                 if enabled() {
-                    theme().card
+                    crate::ui::field_bg()
                 } else {
-                    theme().muted
+                    crate::ui::field_bg_readonly()
                 }
             }
         })

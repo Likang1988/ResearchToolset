@@ -672,7 +672,7 @@ fn filter_field(
         .rounded(px(crate::ui::FIELD_RADIUS))
         .border(px(1.0))
         .border_color(move || theme().input)
-        .bg(move || theme().background)
+        .bg(crate::ui::field_bg())
         .text_color(move || theme().foreground)
         .text_size(px(13.0))
         .into_element()
@@ -713,7 +713,7 @@ fn facet_select(
                 .rounded(px(crate::ui::FIELD_RADIUS))
                 .border(px(1.0))
                 .border_color(move || theme().input)
-                .bg(move || theme().background)
+                .bg(crate::ui::field_bg())
                 .child(
                     text(move || sel.get())
                         .text_size(px(13.0))
@@ -1526,7 +1526,7 @@ fn prune_dialog(ctl: Ctl) -> AnyElement {
                 .rounded(px(crate::ui::FIELD_RADIUS))
                 .border(px(1.0))
                 .border_color(move || theme().input)
-                .bg(move || theme().background)
+                .bg(crate::ui::field_bg())
                 .text_color(move || theme().foreground)
                 .text_size(px(13.0))
                 .into_element(),

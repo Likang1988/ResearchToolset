@@ -1984,7 +1984,7 @@ fn field(value: Signal<String>, placeholder: &'static str) -> impl IntoElement {
         .text_size(px(13.0))
         .px_2()
         .h(px(30.0))
-        .bg(move || theme().input)
+        .bg(crate::ui::field_bg())
         .text_color(move || theme().foreground)
         .border(px(1.0))
         .border_color(move || theme().border)
@@ -2221,7 +2221,7 @@ fn sel_trigger(
         .rounded(px(crate::ui::FIELD_RADIUS))
         .border(px(1.0))
         .border_color(move || theme().border)
-        .bg(move || theme().background);
+        .bg(crate::ui::field_bg());
     let v = match width {
         Some(w) => v.w(px(w)),
         None => v.flex_1().min_w(px(0.0)),

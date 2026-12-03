@@ -158,7 +158,7 @@ fn form_group(
                 .rounded(px(crate::ui::FIELD_RADIUS))
                 .border(px(1.0))
                 .border_color(move || BORDER)
-                .bg(move || SURFACE)
+                .bg(crate::ui::field_bg())
                 .text_color(move || TEXT)
                 .text_size(px(FS))
                 .focus(|s| s.border_color(ACCENT)),
@@ -981,7 +981,7 @@ fn multi_dialog(ctl: TreeCtl) -> AnyElement {
                                         .rounded(px(crate::ui::FIELD_RADIUS))
                                         .border(px(1.0))
                                         .border_color(move || BORDER)
-                                        .bg(move || SURFACE)
+                                        .bg(crate::ui::field_bg())
                                         .text_color(move || TEXT)
                                         .text_size(px(FS))
                                         .focus(|s| s.border_color(ACCENT)),

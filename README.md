@@ -90,6 +90,7 @@ cargo run --example dump_project2_budget   # 导出示例项目预算
 
 ## 已知差异与 TODO（相对旧 Tauri 版）
 
+- 控件底色全站统一 = 旧 `--surface`（浅白 / 深 `#2c2e31`，`ui::field_bg()`）：输入框、多行框、下拉与日期触发框、以及 `Kind::Normal`/`Kind::File` 按钮同色；只读框走 `ui::field_bg_readonly()`（旧 `input.disabled-input` 的 `#eee`）。此前实测到 `theme().input` = 中灰 #A3A3A3（经费/成果/进度三页 `field()` 曾拿它当底）、文档页两处下拉触发框无底（透明）、`theme().card` = #F5F5F5（按钮灰底），是「灰/白/透明」三种观感的来源。有意保留透明的只有表内行内编辑格（预算编制、工具页树改名、甘特），它们与旧 `.bt-input`/`.tl-input` 一致：透明底 + hover/focus 才上色。
 - 控件圆角全站统一 = **4**（`ui::FIELD_RADIUS`，旧页 `button`/`input`/`.project-selector` 都是 4px）：输入框、下拉触发框、日期框、弹窗与右键菜单里的按钮同弧度；面板类容器（卡片 / 弹窗外壳 / 表格外框 / 菜单外壳 / 筛选条容器）仍是 `theme().radius`=8（旧 CSS 亦然）。偏差一条：旧 `.expense-filter` 内的 select/input 写的是 8，现按本轮指示与全站控件取平。
 - 日期输入已用 `nsh_base` 原生 `DatePicker`（日历弹层，`YYYY-MM-DD`）替换旧 `<input type="date">`，覆盖 6 页 15 处筛选/表单框（见 `ui::date_field`）；旧页文本框上的鼠标滚轮逐段步进未复刻（弹层选日即可，属旧页增强交互）。甘特内联日期格仍为文本框（旧页也是文本框+自绘日历小控件）。
 - 甘特：拖拽排期/改工期、行上下移、升级降级均已复刻；仅**折叠状态持久化**（旧页存 localStorage）未做，缩放级别同理——每次载入按数据重选。

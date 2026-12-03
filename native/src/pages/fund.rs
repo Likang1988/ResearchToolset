@@ -742,6 +742,7 @@ fn field(
     decimal: bool,
     readonly: impl Fn() -> bool + Clone + 'static,
 ) -> AnyElement {
+    let ro_bg = readonly.clone();
     let mut el = input()
         .value({
             let get = get.clone();
@@ -772,7 +773,13 @@ fn field(
                 theme().foreground
             }
         })
-        .bg(move || theme().input);
+        .bg(move || {
+                        if ro_bg() {
+                            crate::ui::field_bg_readonly()
+                        } else {
+                            crate::ui::field_bg()
+                        }
+                    });
     if decimal {
         el = el.keyboard_type(KeyboardType::Decimal).text_right();
     }
@@ -957,7 +964,7 @@ fn sel_trigger(
         .rounded(px(crate::ui::FIELD_RADIUS))
         .border(px(1.0))
         .border_color(move || theme().border)
-        .bg(move || theme().background);
+        .bg(crate::ui::field_bg());
     let v = match width {
         Some(w) => v.w(px(w)),
         None => v.flex_1().min_w(px(0.0)),
@@ -2280,7 +2287,7 @@ fn fund_toolbar(ctl: Ctl) -> AnyElement {
                                 .rounded(px(crate::ui::FIELD_RADIUS))
                                 .border(px(1.0))
                                 .border_color(move || theme().border)
-                                .bg(move || theme().background)
+                                .bg(crate::ui::field_bg())
                                 .child(
                                     text(move || {
                                         ctl.cur_project

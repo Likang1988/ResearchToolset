@@ -383,7 +383,7 @@ fn field(
         .border(px(1.0))
         .border_color(move || theme().border)
         .text_color(move || theme().foreground)
-        .bg(move || theme().card);
+        .bg(crate::ui::field_bg());
     if multiline {
         el = el.multiline(true).h(px(height));
     } else {
@@ -421,7 +421,7 @@ fn sel_trigger(
         .rounded(px(crate::ui::FIELD_RADIUS))
         .border(px(1.0))
         .border_color(move || theme().border)
-        .bg(move || theme().card);
+        .bg(crate::ui::field_bg());
     let v = match width {
         Some(w) => v.w(px(w)).flex_shrink_0(),
         None => v.flex_1().min_w(px(0.0)),

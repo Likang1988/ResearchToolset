@@ -135,7 +135,7 @@ pub fn date_field(
             .rounded(px(FIELD_RADIUS))
             .border(px(1.0))
             .border_color(move || theme().input)
-            .bg(move || theme().background)
+            .bg(crate::ui::field_bg())
             .when(width >= 0.0, |v| v.w(px(width)))
             .when(width < 0.0, |v| v.w_full().min_w(px(0.0)))
             .child(
@@ -263,6 +263,24 @@ pub const FS_BTN: f32 = 12.0;
 /// **面板类容器不动**（卡片、弹窗外壳、菜单外壳、表格外框仍是 `theme().radius`=8，
 /// 对应旧 `.card` / `.dialog-container` / `.context-menu` / `.table-frame`）。
 pub const FIELD_RADIUS: f32 = 4.0;
+
+/// **控件底（全站唯一）**：输入框 / 下拉触发框 / 日期触发框 / 多行框的填充色。
+///
+/// 用户 2026-12-04 指示「有些框的底色是灰的，有的是白的，有点又是透明的，给他们统一起来」。
+/// 旧页 CSS 把这些框一律钉成 `--surface`（浅 `#ffffff` / 深 `#2c2e31`）：
+/// `.form-group input{background-color:var(--surface)}`、`.project-selector{…}`、
+/// `.file-select-btn{…}`；`.expense-filter` 里的 select/input 与行内格（`.bt-input`/`.tl-input`）
+/// 没写底色 = 透明，露出它所在容器的灰底，所以旧页本身也是三种观感。全站取 `--surface`。
+pub fn field_bg() -> AdaptiveColor {
+    adaptive(0xFF_FF_FF, 0x2C_2E_31)
+}
+
+/// **只读 / 禁用控件底**：旧 `input.disabled-input{background-color:var(--header-bg)}`
+/// 与 `.export-spin:disabled{background-color:var(--hover)}`（浅 `#eeeeee` / 深 `#2e3033`）。
+/// 只读框仍可点选复制，只是灰一档 —— 这是旧页本来的区分，别拿它当「不统一」。
+pub fn field_bg_readonly() -> AdaptiveColor {
+    adaptive(0xEE_EEEE, 0x2E_30_33)
+}
 
 /// 浅/深主题成对色（旧 CSS 硬编码色在深色主题下按文末 dark 变量近似）。
 pub fn adaptive(light: u32, dark: u32) -> AdaptiveColor {

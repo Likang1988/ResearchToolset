@@ -388,7 +388,7 @@ fn filter_input(sig: Signal<String>, placeholder: &'static str, width: f32) -> i
         .rounded(px(crate::ui::FIELD_RADIUS))
         .border(px(1.0))
         .border_color(move || theme().input)
-        .bg(move || theme().background)
+        .bg(crate::ui::field_bg())
         .text_color(move || theme().foreground)
         .text_size(px(13.0))
 }
@@ -700,7 +700,7 @@ fn type_select(ctl: Ctl, projects: Rows) -> impl IntoElement {
                 .rounded(px(crate::ui::FIELD_RADIUS))
                 .border(px(1.0))
                 .border_color(move || theme().input)
-                .bg(move || theme().background)
+                .bg(crate::ui::field_bg())
                 .child(
                     text(move || sel.get())
                         .text_size(px(13.0))
@@ -1331,7 +1331,7 @@ fn form_field(label: &'static str, sig: Signal<String>, placeholder: &'static st
                 .rounded(px(crate::ui::FIELD_RADIUS))
                 .border(px(1.0))
                 .border_color(move || theme().input)
-                .bg(move || theme().background)
+                .bg(crate::ui::field_bg())
                 .text_color(move || theme().foreground)
                 .text_size(px(13.0)),
         )
