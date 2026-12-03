@@ -757,7 +757,7 @@ fn field(
             let readonly = readonly.clone();
             move || readonly()
         })
-        .text_size(px(13.0))
+        .text_size(px(crate::ui::FS_FIELD))
         .px_2()
         .py(px(5.0))
         .h(px(30.0))
@@ -974,7 +974,7 @@ fn sel_trigger(
     };
     v.child(
         text(label)
-            .text_size(px(13.0))
+            .text_size(px(crate::ui::FS_FIELD))
             .flex_1()
             .min_w(px(0.0))
             .truncate()
@@ -1021,6 +1021,7 @@ fn progress_cell(amount: f64, spent: f64) -> AnyElement {
                 .w(px(50.0))
                 .flex_shrink_0()
                 .text_right()
+                .tabular_nums()
                 .text_color(move || theme().muted_foreground),
         )
         .into_element()
@@ -1211,6 +1212,7 @@ fn g_cell(
         .child(
             text(value)
                 .truncate()
+                .tabular_nums()
                 .text_size(px(13.0))
                 .text_color(move || {
                     if soft {
@@ -2300,7 +2302,7 @@ fn fund_toolbar(ctl: Ctl) -> AnyElement {
                                             .map(|p| p.option_label())
                                             .unwrap_or_else(|| "请选择项目…".to_string())
                                     })
-                                    .text_size(px(13.0))
+                                    .text_size(px(crate::ui::FS_FIELD))
                                     .flex_1()
                                     .min_w(px(0.0))
                                     .truncate()

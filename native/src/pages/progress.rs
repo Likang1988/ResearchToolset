@@ -1139,6 +1139,7 @@ fn ms_box(on: impl Fn() -> bool + Clone + 'static, tick: Signal<u64>, toggle: im
                 transparent_white()
             }
         })
+        .cursor_pointer()
         .on_press(move || toggle())
 }
 
@@ -1981,7 +1982,7 @@ fn field(value: Signal<String>, placeholder: &'static str) -> impl IntoElement {
         .value(value)
         .placeholder(placeholder)
         .on_change(move |t: &str| value.set(t.to_string()))
-        .text_size(px(13.0))
+        .text_size(px(crate::ui::FS_FIELD))
         .px_2()
         .h(px(30.0))
         .bg(crate::ui::field_bg())
@@ -1999,6 +2000,7 @@ fn checkbox_row(label: &'static str, on: Signal<bool>) -> impl IntoElement {
         .gap_2()
         .h(px(30.0))
         .active(|s| s.opacity(crate::ui::PRESS_OPACITY))
+        .cursor_pointer()
         .on_press(move || on.update(|v| *v = !*v))
         .child(
             view()
@@ -2232,7 +2234,7 @@ fn sel_trigger(
     };
     v.child(
         text(label)
-            .text_size(px(13.0))
+            .text_size(px(crate::ui::FS_FIELD))
             .flex_1()
             .min_w(px(0.0))
             .truncate()
@@ -2600,6 +2602,7 @@ fn task_table(
                     4.0,
                     false,
                 )
+                .cursor_pointer()
                 .on_press_down({
                     let f2 = form.clone();
                     let d2 = draft.clone();
@@ -2618,6 +2621,7 @@ fn task_table(
                     2.0,
                     false,
                 )
+                .cursor_pointer()
                 .on_press_down({
                     let m = menu;
                     let idd = id.clone();
@@ -2657,6 +2661,7 @@ fn task_table(
                                         .text_size(px(12.0))
                                         .text_color(rgb(0x333333).to_hsla()),
                                 )
+                                .cursor_pointer()
                                 .on_press(move || {
                                     dd.toggle_collapse(&idd);
                                     bump(rev);
@@ -2792,6 +2797,7 @@ fn task_table(
                     })
                     .border_b(px(1.0))
                     .border_color(rgb(0xEEEEEE).to_hsla())
+                    .cursor_pointer()
                     .on_press(move || {
                         d.select(Some(id.clone()));
                         bump(rev);

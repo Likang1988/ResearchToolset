@@ -69,6 +69,7 @@ fn text_box(placeholder: &'static str, sig: Signal<String>, width: f32) -> Input
         .min_w(px(width))
         .h(px(30.0))
         .px_2()
+        .text_size(px(crate::ui::FS_FIELD))
         .rounded(px(crate::ui::FIELD_RADIUS))
         .border(px(1.0))
         .border_color(move || theme().input)
@@ -88,6 +89,7 @@ fn text_area(placeholder: &'static str, sig: Signal<String>, width: f32) -> Inpu
         .min_w(px(width))
         .h(px(72.0))
         .px_2()
+        .text_size(px(crate::ui::FS_FIELD))
         .py(px(6.0))
         .rounded(px(crate::ui::FIELD_RADIUS))
         .border(px(1.0))
@@ -125,7 +127,7 @@ fn enum_select(
                 .items_center()
                 .px_2()
                 .py(px(6.0))
-                .child(text(item.title.clone()).text_size(px(13.0)))
+                .child(text(item.title.clone()).text_size(px(crate::ui::FS_FIELD)))
         })
         .trigger(
             view()
@@ -144,7 +146,7 @@ fn enum_select(
                 .bg(crate::ui::field_bg())
                 .hover(|s| s.bg(move || crate::ui::hover_bg()))
                 .overflow_hidden()
-                .child(text(move || sig.get()).text_size(px(13.0)).text_color(move || theme().foreground))
+                .child(text(move || sig.get()).text_size(px(crate::ui::FS_FIELD)).text_color(move || theme().foreground))
                 .child(
                     text("▾")
                         .text_size(px(11.0))
@@ -1008,7 +1010,7 @@ fn project_select(ctx: Ctx) -> AnyElement {
                     .items_center()
                     .px_2()
                     .py(px(6.0))
-                    .child(text(item.title.clone()).text_size(px(13.0)))
+                    .child(text(item.title.clone()).text_size(px(crate::ui::FS_FIELD)))
             })
             .trigger(
                 view()
@@ -1027,7 +1029,7 @@ fn project_select(ctx: Ctx) -> AnyElement {
                     .bg(crate::ui::field_bg())
                     .hover(|s| s.bg(move || crate::ui::hover_bg()))
                     .overflow_hidden()
-                    .child(text(label).text_size(px(13.0)).text_color(move || theme().foreground))
+                    .child(text(label).text_size(px(crate::ui::FS_FIELD)).text_color(move || theme().foreground))
                     .child(
                         text("▾")
                             .text_size(px(11.0))
@@ -1295,9 +1297,33 @@ pub fn Page() -> impl IntoElement {
                         .font_weight(FontWeight::SEMIBOLD),
                 )
                 .child(view().flex_1())
-                .child(ui::primary_button("添加文档", move || open_add(ctx)))
-                .child(ui::ghost_button("编辑文档", move || open_edit(ctx)))
-                .child(ui::danger_button("删除文档", move || delete_selected(ctx))),
+                .child(ui::btn_str(
+                    "添加文档",
+                    ui::Kind::Primary,
+                    {
+                        let c = ctx;
+                        move || c.project_choice.get() == 0
+                    },
+                    move || open_add(ctx),
+                ))
+                .child(ui::btn_str(
+                    "编辑文档",
+                    ui::Kind::Normal,
+                    {
+                        let c = ctx;
+                        move || c.project_choice.get() == 0 || c.selected.get().len() != 1
+                    },
+                    move || open_edit(ctx),
+                ))
+                .child(ui::btn_str(
+                    "删除文档",
+                    ui::Kind::Danger,
+                    {
+                        let c = ctx;
+                        move || c.project_choice.get() == 0 || c.selected.get().is_empty()
+                    },
+                    move || delete_selected(ctx),
+                )),
         )
         // 筛选行
         .child(

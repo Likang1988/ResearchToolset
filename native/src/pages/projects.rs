@@ -391,7 +391,7 @@ fn filter_input(sig: Signal<String>, placeholder: &'static str, width: f32) -> i
         .focus(|s| s.border_color(crate::ui::accent()))
         .bg(crate::ui::field_bg())
         .text_color(move || theme().foreground)
-        .text_size(px(13.0))
+        .text_size(px(crate::ui::FS_FIELD))
 }
 
 /// 工具栏按钮（转调全站唯一皮 `crate::ui::btn_str`，基准＝学术活动页；
@@ -706,7 +706,7 @@ fn type_select(ctl: Ctl, projects: Rows) -> impl IntoElement {
                 .bg(crate::ui::field_bg())
                 .child(
                     text(move || sel.get())
-                        .text_size(px(13.0))
+                        .text_size(px(crate::ui::FS_FIELD))
                         .flex_1()
                         .min_w(px(0.0))
                         .truncate()
@@ -867,6 +867,7 @@ fn row_node(ctl: Ctl, row: ReadSignal<RowVm>) -> AnyElement {
                 .text_size(px(13.0))
                 .text_color(move || theme().foreground)
                 .text_right()
+                .tabular_nums()
                 .when(!*right, |t| t.text_center()),
             )
             .justify_center()
@@ -1345,7 +1346,7 @@ fn form_field(label: &'static str, sig: Signal<String>, placeholder: &'static st
                 .focus(|s| s.border_color(crate::ui::accent()))
                 .bg(crate::ui::field_bg())
                 .text_color(move || theme().foreground)
-                .text_size(px(13.0)),
+                .text_size(px(crate::ui::FS_FIELD)),
         )
         .into_element()
 }

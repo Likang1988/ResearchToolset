@@ -676,7 +676,7 @@ fn filter_field(
         .focus(|s| s.border_color(crate::ui::accent()))
         .bg(crate::ui::field_bg())
         .text_color(move || theme().foreground)
-        .text_size(px(13.0))
+        .text_size(px(crate::ui::FS_FIELD))
         .into_element()
 }
 
@@ -720,7 +720,7 @@ fn facet_select(
                 .bg(crate::ui::field_bg())
                 .child(
                     text(move || sel.get())
-                        .text_size(px(13.0))
+                        .text_size(px(crate::ui::FS_FIELD))
                         .flex_1()
                         .min_w(px(0.0))
                         .truncate()
@@ -1533,7 +1533,7 @@ fn prune_dialog(ctl: Ctl) -> AnyElement {
                 .focus(|s| s.border_color(crate::ui::accent()))
                 .bg(crate::ui::field_bg())
                 .text_color(move || theme().foreground)
-                .text_size(px(13.0))
+                .text_size(px(crate::ui::FS_FIELD))
                 .into_element(),
         )
         .child(hint_text("天。清理行为本身会记入日志。确定继续？"))

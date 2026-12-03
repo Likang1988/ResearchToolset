@@ -374,7 +374,7 @@ fn field(
         })
         .placeholder(placeholder)
         .on_change(move |t: &str| set(t.to_string()))
-        .text_size(px(FS_CELL))
+        .text_size(px(crate::ui::FS_FIELD))
         .px_2()
         .py(px(5.0))
         .w_full()
@@ -431,7 +431,7 @@ fn sel_trigger(
     };
     v.child(
         text(label)
-            .text_size(px(FS_CELL))
+            .text_size(px(crate::ui::FS_FIELD))
             .flex_1()
             .min_w(px(0.0))
             .truncate()

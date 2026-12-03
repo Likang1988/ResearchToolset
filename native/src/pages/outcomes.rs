@@ -550,7 +550,7 @@ fn sel_trigger(
     };
     v.child(
         text(label)
-            .text_size(px(13.0))
+            .text_size(px(crate::ui::FS_FIELD))
             .flex_1()
             .min_w(px(0.0))
             .truncate()
