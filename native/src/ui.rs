@@ -6,7 +6,8 @@ use std::rc::Rc;
 
 use chrono::NaiveDate;
 use nsh_base::{
-    button, date_picker, theme, tooltip, DatePickerValue, DateTime, PickedDate, TooltipElement,
+    button, date_picker, dialog, theme, tooltip, DatePickerValue, DateTime, PickedDate,
+    TooltipElement,
 };
 use nsh_core::prelude::*;
 /// 浮层（select 弹层 / tooltip 气泡）的统一 class。
@@ -533,4 +534,372 @@ pub fn cell_text(value: impl IntoReactive<SharedString>) -> View {
             .text_size(px(13.5))
             .text_color(move || theme().foreground),
     )
+}
+
+// ───────────────────── 弹窗外壳 / 菜单 / 表单横幅（全站唯一实现 · 批次 B） ─────────────────────
+//
+// 全部数字取自旧 `fluent.css`：
+//   `.dialog-overlay{background:rgba(0,0,0,.4)}`；`.dialog-container{background:var(--surface);
+//    border-radius:8px;max-width:90%;max-height:90vh;box-shadow:0 4px 16px rgba(0,0,0,.12)}`（**没有 border**）；
+//   `.dialog-header{padding:16px 20px;border-bottom:1px solid var(--border)}`、`h2{16px/600}`；
+//   `.dialog-body{padding:20px;flex:1;overflow-y:auto}`（`.dialog-body-fixed-table` = 体不滚、滚在表体里）；
+//   `.dialog-footer{padding:12px 20px;border-top:1px solid var(--border);display:flex;justify-content:flex-end;gap:8px}`；
+//   `.close-btn{background:transparent;border:none;font-size:20px;padding:0 4px;cursor:pointer}`；
+//   `.context-menu{min-width:120px;padding:4px;border-radius:8px;box-shadow:0 4px 16px}` +
+//     `.context-menu-item{padding:6px 12px;font-size:12px;border-radius:4px}` +
+//     `.voucher-menu{min-width:110px;padding:4px}` + `.voucher-menu button{padding:6px 10px;font-size:13px}` +
+//     `.tl-menu{border-radius:6px}` + `.tl-menu button{padding:6px 10px}`(继承 12) +
+//     `.voucher-menu-divider{height:1px;margin:4px 6px}`；
+//   `.form-error{padding:8px 12px;background:#ffebee;border:1px solid #ef9a9a;border-radius:4px;font-size:12px;color:#c62828}`；
+//   `.form-info{padding:8px 12px;background:#f0f6ff;border-radius:8px;font-size:12px}`。
+// 弹层一律挂在**页面根**（不在表格的 `overflow_hidden()+scroll()` 里），否则被裁；层级用 `.z_index`。
+
+/// 弹窗遮罩色（旧 `rgba(0,0,0,.4)`）。深色主题同一支（旧 CSS 也是同一值）。
+pub fn dialog_mask() -> Rgba {
+    rgba(0x0000_0066)
+}
+
+/// 弹窗里的 × 关闭键（旧 `.close-btn`：透明底、无边框、20px、`0 4px` 内衬、手型）。
+/// 全站 7 个弹窗共用一支，之前是 6 种实现（24×24/22×22/26 方/仅 px_1…）。
+pub fn close_x(on: impl Fn() + 'static) -> AnyElement {
+    button()
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .px(px(4.0))
+        .rounded(px(FIELD_RADIUS))
+        .cursor_pointer()
+        .text_color(move || theme().muted_foreground)
+        .hover(|s| s.bg(move || hover_bg()))
+        .active(|s| s.opacity(PRESS_OPACITY))
+        .on_press(move || on())
+        .child(
+            text("×")
+                .text_size(px(20.0))
+                .text_color(move || theme().muted_foreground),
+        )
+        .into_element()
+}
+
+/// 页脚两枚按钮（旧 `.dialog-footer`：右贴、gap 8、取消在左确定在右）。
+pub fn footer_pair(
+    cancel: &'static str,
+    ok: &'static str,
+    ok_kind: Kind,
+    disabled: impl Fn() -> bool + Clone + 'static,
+    on_cancel: impl Fn() + Clone + 'static,
+    on_ok: impl Fn() + 'static,
+) -> Vec<AnyElement> {
+    vec![
+        btn_str(cancel, Kind::Normal, {
+            let d = disabled.clone();
+            move || d()
+        }, {
+            let c = on_cancel.clone();
+            move || c()
+        }),
+        btn_str(ok, ok_kind, {
+            let d = disabled;
+            move || d()
+        }, on_ok),
+    ]
+}
+
+/// 页脚多按钮通用容器内容（右贴那串的宽度自适应，`justify_end + gap_2` 由外壳负责）。
+pub fn footer_btns(btns: Vec<AnyElement>) -> Vec<AnyElement> {
+    btns
+}
+
+/// 弹窗外壳（三段式）。`body` 放进可滚的 `.dialog-body`；要「体不滚、滚在表体里」用 [`dialog_shell_fixed`]。
+///
+/// 调用方负责「开没开」：`when(open, move || dialog_shell(…))`；
+/// ESC 与遮罩点击都走 `on_close`（旧页两种都能关，新壳 `dialog()` 自带 ESC）。
+pub fn dialog_shell(
+    title: impl IntoReactive<SharedString> + Clone + 'static,
+    width: f32,
+    on_close: impl Fn() + Clone + 'static,
+    body: impl IntoElement,
+    footer: Vec<AnyElement>,
+) -> AnyElement {
+    dialog_shell_impl(title, width, on_close, body, footer, false)
+}
+
+/// [`dialog_shell`] 的「体不滚」变体（旧 `.dialog-body-fixed-table`：提示条常驻、滚动交表体）。
+pub fn dialog_shell_fixed(
+    title: impl IntoReactive<SharedString> + Clone + 'static,
+    width: f32,
+    on_close: impl Fn() + Clone + 'static,
+    body: impl IntoElement,
+    footer: Vec<AnyElement>,
+) -> AnyElement {
+    dialog_shell_impl(title, width, on_close, body, footer, true)
+}
+
+fn dialog_shell_impl(
+    title: impl IntoReactive<SharedString> + Clone + 'static,
+    width: f32,
+    on_close: impl Fn() + Clone + 'static,
+    body: impl IntoElement,
+    footer: Vec<AnyElement>,
+    fixed_table: bool,
+) -> AnyElement {
+    let close_cancel = on_close.clone();
+    let close_backdrop = on_close.clone();
+    let card = view()
+        .w(px(width))
+        .max_w(percentage(0.9))
+        .max_h(percentage(0.9))
+        .rounded(move || theme().radius)
+        .bg(move || field_bg())
+        .text_color(move || theme().foreground)
+        .shadow_md()
+        .overflow_hidden()
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .px(px(20.0))
+                .py(px(16.0))
+                .flex_shrink_0()
+                .border_b(px(1.0))
+                .border_color(move || theme().border)
+                .child(
+                    text(title)
+                        .text_size(px(16.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(move || theme().foreground),
+                )
+                .child(close_x(move || on_close())),
+        )
+        .child({
+            let inner = view().gap(px(12.0)).child(body);
+            if fixed_table {
+                // 旧 `.dialog-body-fixed-table`：体不滚（min-height:0 + overflow:hidden），
+                // 滚动交给表体 —— 提示条常驻、sticky 表头吸附容器顶边。
+                view()
+                    .flex_auto()
+                    .min_h(px(0.0))
+                    .overflow_hidden()
+                    .px(px(20.0))
+                    .py(px(20.0))
+                    .child(inner)
+                    .into_element()
+            } else {
+                // 旧 `.dialog-body{flex:1;overflow-y:auto;padding:20px}`
+                scroll()
+                    .flex_auto()
+                    .min_h(px(0.0))
+                    .px(px(20.0))
+                    .py(px(20.0))
+                    .child(inner)
+                    .into_element()
+            }
+        });
+    let card = if footer.is_empty() {
+        card
+    } else {
+        card.child(
+            view()
+                .flex_row()
+                .items_center()
+                .justify_end()
+                .gap_2()
+                .px(px(20.0))
+                .py(px(12.0))
+                .flex_shrink_0()
+                .border_t(px(1.0))
+                .border_color(move || theme().border)
+                .child(footer),
+        )
+    };
+    dialog()
+        .animation(ModalAnimation::Fade)
+        .on_cancel(move || close_cancel())
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .child(
+            view()
+                .absolute()
+                .inset(px(0.0))
+                .bg(dialog_mask())
+                .on_press(move || close_backdrop()),
+        )
+        .child(card)
+        .into_element()
+}
+
+/// 表单内错误条（旧 `.form-error`：#ffebee 底 + 1px #ef9a9a + 4 圆角 + 12px #c62828）。
+pub fn form_error(msg: impl Fn() -> String + 'static) -> AnyElement {
+    dynamic(move || {
+        let m = msg();
+        if m.is_empty() {
+            None
+        } else {
+            Some(
+                view()
+                    .px(px(12.0))
+                    .py(px(8.0))
+                    .rounded(px(FIELD_RADIUS))
+                    .bg(adaptive(0xFF_EBEE, 0x3A_2224))
+                    .border(px(1.0))
+                    .border_color(adaptive(0xEF_9A9A, 0x5C_2A2A))
+                    .child(
+                        text(m)
+                            .text_size(px(12.0))
+                            .text_color(adaptive(0xC6_2828, 0xF2_B8B8)),
+                    )
+                    .into_element(),
+            )
+        }
+    })
+    .into_element()
+}
+
+/// 表单内信息条（旧 `.form-info`：#f0f6ff 底 + 8 圆角 + 12px）。
+pub fn form_info(shown: impl Fn() -> bool + 'static, msg: &'static str) -> AnyElement {
+    dynamic(move || {
+        if shown() {
+            Some(
+                view()
+                    .px(px(12.0))
+                    .py(px(8.0))
+                    .rounded(move || theme().radius)
+                    .bg(info_bg())
+                    .child(
+                        text(msg)
+                            .text_size(px(12.0))
+                            .text_color(move || theme().foreground),
+                    )
+                    .into_element(),
+            )
+        } else {
+            None
+        }
+    })
+    .into_element()
+}
+
+/// 菜单族（旧 CSS 三套：右键菜单 / 凭证·附件菜单 / 树工具菜单）。
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum MenuKind {
+    /// 旧 `.context-menu`：min-w 120、内衬 4、圆角 8、条目 6/12、字号 12
+    Context,
+    /// 旧 `.voucher-menu`：min-w 110、内衬 4、圆角 8、条目 6/10、字号 13
+    Voucher,
+    /// 旧 `.tl-menu`：min-w 100、内衬 4、圆角 6、条目 6/10、字号 12
+    Timeline,
+}
+
+impl MenuKind {
+    fn min_w(self) -> f32 {
+        match self {
+            MenuKind::Context => 120.0,
+            MenuKind::Voucher => 110.0,
+            MenuKind::Timeline => 100.0,
+        }
+    }
+    fn radius(self) -> f32 {
+        // 旧 `.tl-menu{border-radius:6px}`；另两套是 `var(--radius)`=8
+        match self {
+            MenuKind::Timeline => 6.0,
+            _ => 8.0,
+        }
+    }
+    fn item_pad(self) -> (f32, f32) {
+        match self {
+            MenuKind::Context => (6.0, 12.0),
+            _ => (6.0, 10.0),
+        }
+    }
+    fn item_fs(self) -> f32 {
+        match self {
+            MenuKind::Voucher => 13.0,
+            _ => FS_FIELD,
+        }
+    }
+}
+
+/// 菜单背板（旧 `.voucher-menu-backdrop`/`.dropdown-overlay`：全屏透明层，点哪都关）。
+/// 右键再点一次也算「点外面」，所以 `on_context_menu` 一并关掉。
+pub fn menu_backdrop(on_close: impl Fn() + 'static) -> AnyElement {
+    let close: Rc<dyn Fn()> = Rc::new(on_close);
+    let close2 = close.clone();
+    view()
+        .absolute()
+        .inset(px(0.0))
+        .bg(AdaptiveColor::TRANSPARENT)
+        .on_press(move || close())
+        .on_context_menu(move |_: &ContextMenuEvent| close2())
+        .into_element()
+}
+
+/// 菜单外壳：挂在**页面根**的绝对浮层（不进表格滚动区，否则被 `overflow_hidden` 裁掉）。
+/// `x/y` 用事件里的 `page_position`（旧页是 `position:fixed` 的点击坐标）。
+pub fn menu_at(kind: MenuKind, x: f32, y: f32, items: Vec<AnyElement>) -> AnyElement {
+    view()
+        .absolute()
+        .left(px(x))
+        .top(px(y))
+        .min_w(px(kind.min_w()))
+        .p_1()
+        .z_index(1100)
+        .rounded(px(kind.radius()))
+        .border(px(1.0))
+        .border_color(move || theme().border)
+        .bg(move || field_bg())
+        .text_color(move || theme().foreground)
+        .shadow_md()
+        .child(items)
+        .into_element()
+}
+
+/// 菜单条目（整行宽、左对齐；`danger` = 旧 `.danger` 红字 + 淡红 hover）。
+pub fn menu_row(
+    kind: MenuKind,
+    label: impl IntoReactive<SharedString> + Clone + 'static,
+    danger: bool,
+    on: impl Fn() + 'static,
+) -> AnyElement {
+    let (py, px_) = kind.item_pad();
+    let fs = kind.item_fs();
+    button()
+        .w_full()
+        .flex_row()
+        .items_center()
+        .justify_start()
+        .px(px(px_))
+        .py(px(py))
+        .rounded(px(FIELD_RADIUS))
+        .cursor_pointer()
+        .text_color(move || {
+            if danger {
+                adaptive(DANGER_BG, DANGER_BG)
+            } else {
+                theme().foreground
+            }
+        })
+        .hover(move |s| {
+            s.bg(if danger {
+                adaptive(0xFF_EBEE, 0x3A_2224)
+            } else {
+                hover_bg()
+            })
+        })
+        .active(|s| s.opacity(PRESS_OPACITY))
+        .on_press(move || on())
+        .child(text(label).text_size(px(fs)))
+        .into_element()
+}
+
+/// 菜单分隔线（旧 `.voucher-menu-divider`：1px、`margin:4px 6px`）。
+pub fn menu_divider() -> AnyElement {
+    view()
+        .h(px(1.0))
+        .flex_shrink_0()
+        .mx(px(6.0))
+        .my(px(4.0))
+        .bg(move || theme().border)
+        .into_element()
 }
