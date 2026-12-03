@@ -22,8 +22,10 @@
 //! - 缩放 8 级（3d 1w 2w 1M 1Q 2Q 1y 2y，比例 600px/级），按任务跨度自选初值。
 //!
 //! 与旧页的已知差异（受 NSH 组件能力限制，逐条记在文末 NOTES 或此处）：
-//! - teamwork 图标字体不可得：12 枚按钮用等价 Unicode 字形，导入/导出/保存与
-//!   splitter 三枚按 feather/几何形状自绘（canvas），悬停 `title` 文案逐字照抄。
+//! - teamwork 图标字体不可得：12 枚按钮用等价 Unicode 字形，导入/导出/保存按 feather/几何形状自绘（canvas），
+//!   悬停 `title` 文案逐字照抄。splitter 顶端的三枚 toLeft/toCenter/toRight 与条上的 grip 圆点
+//!   **按用户要求去掉**（2026-12-03），三档功能仍在按钮栏「右侧最大化/平均显示/左侧最大化」；
+//!   分界条本身保留旧皮并把光标改成旧 CSS 的 `ew-resize`（NSH `Cursor::ColResize`）。
 //! - 左表/右图各有一条常显横向滚动条（旧 `.splitBox1/.splitBox2 { overflow-x: scroll }`），
 //!   用 view 手绘原生皮（17px、两端 17px 箭头、`#c1c1c1` 拖块按视口/内容比例），可拖可点；
 //!   另外 Shift+滚轮仍可平移表格（旧页没有，多出来的便利）。`cols_tpl()` 按面板宽现算末列，
@@ -71,7 +73,6 @@ const COLS: &str = "35px 25px 75px 300px 17px 80px 17px 80px 60px 60px 50px 80px
 /// 13 列的固定部分之和（描述列取 500px 时的总宽）。
 const TABLE_W: f32 = 1379.0;
 /// splitter 三档（旧 resize(.1)/resize(50)/resize(100)，单位 %）。
-const SPLIT_MIN: f32 = 0.1;
 const SPLIT_DEFAULT: f32 = 60.0;
 const HANDLE_W: f32 = 5.0;
 /// 滚动条箭头一格 = Chrome 的 40px。
@@ -2867,27 +2868,30 @@ fn tool_button(
         .into_element()
 }
 
-/// splitter 竖条（旧 `.vSplitBar` 贯穿全高：5px 条 + 两侧暗边（等价 `box-shadow:0 0 3px rgba(0,0,0,.4)`）
-/// + 中点 grip）。表头带 / 体表 / 滚动条带各挂一段 → 视觉上是一条分界线，整条都能按住拖。
-fn split_strip(h: f32, grip: bool, split: Signal<bool>) -> View {
-    let mut v = view()
+/// splitter 竖条（旧 `.vSplitBar` 贯穿全高：5px 条 + 两侧暗边（等价 `box-shadow:0 0 3px rgba(0,0,0,.4)`））。
+/// 表头带 / 体表 / 滚动条带各挂一段 → 视觉上是一条分界线，整条都能按住拖。
+/// 皮：旧 CSS `cursor: ew-resize` → `Cursor::ColResize`（Windows 映射 `IDC_SIZEWE`，左右双箭头）。
+/// 旧条顶端三枚 `.toLeft/.toCenter/.toRight` 与 grip 圆点（旧为 ganttSplitterGrip.png）按用户要求已去掉。
+///
+/// 按下只写锚点 `(指针 page 坐标 x, 当时左宽 px)`，位移由**页面根**的 `on_mouse_move` 按增量计算。
+/// 两点都是踩过的坑：① 不能用「page 坐标 − `on_layout` origin」的绝对换算——`Bounds::origin` 是相对父级，
+/// 与 `page_position`（根视图坐标）不同源，实测一按下去线就整体右偏；② 结束拖拽不能听卡片上的
+/// `on_press_up`——拖动中每次 `bump(rev)` 会重建整棵 `dynamic` 子树，按下时那条响应链随之失效，
+/// 松手事件送不到，表现为「松开鼠标还是可拖动的状态」。挂在页面根（不随 dynamic 重建）才稳。
+fn split_strip(h: f32, left_px: f32, spl: Rc<RefCell<Option<(f32, f32)>>>) -> View {
+    view()
         .w(px(HANDLE_W))
         .h(px(h))
         .flex_shrink(0.0)
-        .flex_col()
-        .items_center()
-        .justify_center()
-        .gap_1()
         .bg(rgba(0xAAAAAA33).to_hsla())
         .border_l(px(1.0))
         .border_r(px(1.0))
         .border_color(rgba(0x0000002E).to_hsla())
         .hover(|st| st.bg(rgba(0xAAAAAA80).to_hsla()))
-        .on_press_down(move |_: &PressEvent| split.set(true));
-    if grip {
-        v = v.child(dot()).child(dot()).child(dot());
-    }
-    v
+        .cursor(Cursor::ColResize)
+        .on_press_down(move |e: &PressEvent| {
+            *spl.borrow_mut() = Some((e.page_position.x.0, left_px));
+        })
 }
 
 /// 空行补齐（旧页 `.splitBox1` 的行线铺满整个表格盒）。
@@ -2906,27 +2910,6 @@ fn fill_rows(n: usize, tpl: &str) -> Vec<AnyElement> {
             .into_element()
         })
         .collect()
-}
-
-/// splitter 顶端三枚箭头（旧 `.vSplitBar .toLeft/.toCenter/.toRight`：宽 15px、字号 10px、
-/// 常态 `rgba(47,170,201,.3)`、悬停 `rgba(47,170,201,1)`）。kind: 0=靠左 1=居中 2=靠右。
-fn split_arrow(kind: u8, on: impl Fn() + 'static) -> View {
-    let glyph = match kind {
-        0 => "\u{25C0}",
-        2 => "\u{25B6}",
-        _ => "\u{25CF}",
-    };
-    view()
-        .w(px(15.0))
-        .h(px(15.0))
-        .flex_shrink(0.0)
-        .flex_row()
-        .items_center()
-        .justify_center()
-        .bg(rgba(0x2FAAC94D).to_hsla())
-        .hover(|s| s.bg(rgba(0x2FAAC9FF).to_hsla()))
-        .child(text(SharedString::from(glyph.to_string())).size(px(8.0)).text_color(rgb(0xFFFFFF).to_hsla()))
-        .on_press(move |_: &PressEvent| on())
 }
 
 /// 滚动条两端箭头按钮（17px，`#757575`）。
@@ -3028,9 +3011,8 @@ fn gantt_body(
     cw: Signal<f32>,
     aw: Signal<f32>,
     ah: Signal<f32>,
-    ax: Signal<f32>,
     pan: Signal<f32>,
-    split: Signal<bool>,
+    spl: Rc<RefCell<Option<(f32, f32)>>>,
     hdrag: [Rc<RefCell<Option<(f32, f32)>>>; 2],
     snap: Rc<RefCell<Option<Snapshot>>>,
     hit: Rc<RefCell<Option<(String, DragMode)>>>,
@@ -3079,56 +3061,8 @@ fn gantt_body(
             .overflow_hidden()
             .on_wheel(pan_tbl.clone())
             .child(view().ml(px(-tpx)).child(table_head(&cols_tpl(left_px + tpx))));
-        // 中：splitter（旧 `.vSplitBar`：5px，rgba(170,170,170,.2)，hover 加深）
-        let bar = view()
-            .w(px(HANDLE_W))
-            .flex_shrink(0.0)
-            .h_full()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .gap_1()
-            .bg(rgba(0xAAAAAA33).to_hsla())
-            .border_l(px(1.0))
-            .border_r(px(1.0))
-            .border_color(rgba(0x0000002E).to_hsla())
-            .hover(|s| s.bg(rgba(0xAAAAAA80).to_hsla()))
-            .on_press_down(move |_: &PressEvent| split.set(true))
-            .child(
-                view()
-                    .flex_row()
-                    .items_center()
-                    .ml(px(-17.0))
-                    .h(px(15.0))
-                    .flex_shrink(0.0)
-                    .child(split_arrow(0, {
-                        let d = draft.clone();
-                        move || {
-                            d.set_left(SPLIT_MIN);
-                            bump(rev);
-                            bump(tick);
-                        }
-                    }))
-                    .child(split_arrow(1, {
-                        let d = draft.clone();
-                        move || {
-                            d.set_left(50.0);
-                            bump(rev);
-                            bump(tick);
-                        }
-                    }))
-                    .child(split_arrow(2, {
-                        let d = draft.clone();
-                        move || {
-                            d.set_left(100.0);
-                            bump(rev);
-                            bump(tick);
-                        }
-                    })),
-            )
-            .child(dot())
-            .child(dot())
-            .child(dot());
+        // 中：splitter（旧 `.vSplitBar`：5px，rgba(170,170,170,.2)，hover 加深，光标 ew-resize）
+        let bar = split_strip(AXIS_H, left_px, spl.clone());
         // 右：表头画布
         let head_right = canvas({
             let d = draft.clone();
@@ -3158,18 +3092,10 @@ fn gantt_body(
             .on_layout(move |b: &Bounds<Points>| {
                 aw.set(b.size.width.0.round());
                 ah.set(b.size.height.0.round());
-                ax.set(b.origin.x.0);
             })
             .on_mouse_move({
                 let d = draft.clone();
                 move |e: &MouseEvent| {
-                    if split.get_untracked() {
-                        let w = aw.get_untracked().max(1.0);
-                        let x = e.page_position.x.0 - ax.get_untracked();
-                        d.set_left(x / w * 100.0);
-                        bump(rev);
-                        return;
-                    }
                     if d.dragging() {
                         let cx = e.position.x.0 + pan.get_untracked();
                         let gg = make_grid(&d.visible(), d.zoom(), 0.0);
@@ -3185,9 +3111,6 @@ fn gantt_body(
                 let sn = snap.clone();
                 let ht = hit.clone();
                 move |e: &PressEvent| {
-                    if split.get_untracked() {
-                        split.set(false);
-                    }
                     if d.dragging() {
                         let before = sn.borrow_mut().take();
                         let moved = d.end_drag(before);
@@ -3243,7 +3166,7 @@ fn gantt_body(
                             )))
                             .child(fill_rows(n_fill, &cols_tpl(left_px + tpx))),
                     )
-                    .child(split_strip(body_h, true, split))
+                    .child(split_strip(body_h, left_px, spl.clone()))
                     .child(
                         canvas({
                             let d = draft.clone();
@@ -3303,22 +3226,12 @@ fn gantt_body(
                     .flex_shrink(0.0)
                     .h(px(17.0))
                     .child(hbar(left_px.max(0.0), tpan, left_px, TABLE_W, hdrag[0].clone()))
-                    .child(split_strip(17.0, false, split))
+                    .child(split_strip(17.0, left_px, spl.clone()))
                     .child(hbar(cw.get().max(0.0), pan, cw.get(), total_w, hdrag[1].clone())),
             ))
             .child(status_box(menu, draft.clone(), tick));
             outer.into_element()
     })
-}
-
-fn dot() -> AnyElement {
-    view()
-        .w(px(2.0))
-        .h(px(2.0))
-        .rounded(px(1.0))
-        .flex_shrink(0.0)
-        .bg(rgb(0x888888).to_hsla())
-        .into_element()
 }
 
 // ───────────────────────────── 页面 ─────────────────────────────
@@ -3334,9 +3247,9 @@ pub fn Page() -> impl IntoElement {
     let cw = signal(0_f32);
     let aw = signal(0_f32);
     let ah = signal(0_f32);
-    let ax = signal(0_f32);
     let pan = signal(0_f32);
-    let split = signal(false);
+    // splitter 拖拽锚点：Some((按下时指针 page x, 当时左宽 px))；挂在页面根上按增量算（见 split_strip 注释）
+    let spldrag: Rc<RefCell<Option<(f32, f32)>>> = Rc::new(RefCell::new(None));
     let hdrag: [Rc<RefCell<Option<(f32, f32)>>>; 2] =
         [Rc::new(RefCell::new(None)), Rc::new(RefCell::new(None))];
     let snap: Rc<RefCell<Option<Snapshot>>> = Rc::new(RefCell::new(None));
@@ -3585,6 +3498,25 @@ pub fn Page() -> impl IntoElement {
         .min_h(px(0.0))
         .flex_col()
         .gap_2()
+        // splitter 拖拽：按下记锚点，移动按**增量**改左宽，松开即结束。三个动作全挂页面根
+        // （不随 `dynamic` 重建的稳定节点）——理由见 `split_strip` 文档注释：卡片上的
+        // `on_press_up` 在拖动中子树重渲染后会丢（松手仍在拖），绝对坐标换算会整体右偏。
+        // 挂根还顺带让指针移出甘特卡片也能继续拖（等价旧页的 document 级 mousemove/mouseup）。
+        .on_mouse_move({
+            let spl = spldrag.clone();
+            let d = draft.clone();
+            move |e: &MouseEvent| {
+                let Some((x0, l0)) = *spl.borrow() else { return };
+                let w = aw.get_untracked().max(1.0);
+                let l = (l0 + e.page_position.x.0 - x0).clamp(0.0, w);
+                d.set_left(l / w * 100.0);
+                bump(rev);
+            }
+        })
+        .on_mouse_up({
+            let spl = spldrag.clone();
+            move |_: &MouseEvent| *spl.borrow_mut() = None
+        })
         // 工具栏（旧 `.list-toolbar`）
         .child(
             view()
@@ -3723,9 +3655,8 @@ pub fn Page() -> impl IntoElement {
                         cw,
                         aw,
                         ah,
-                        ax,
                         pan,
-                        split,
+                        spldrag.clone(),
                         hdrag.clone(),
                         snap.clone(),
                         hit.clone(),
