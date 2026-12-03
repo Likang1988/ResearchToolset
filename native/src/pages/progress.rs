@@ -42,7 +42,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use chrono::{Datelike, Local, NaiveDate, Utc, Weekday};
-use nsh_base::{alert_dialog, button, dialog, input, select, theme, SelectItem, SelectValue};
+use nsh_base::{alert_dialog, dialog, input, select, theme, SelectItem, SelectValue};
 use nsh_core::canvas::{CanvasTextAlign, CanvasTextBaseline};
 use nsh_core::file_dialog::{FileFilter, OpenDialog, SaveDialog};
 use nsh_core::prelude::*;
@@ -2833,42 +2833,20 @@ impl Draft {
 
 // ───────────────────────────── 工具栏 / 按钮栏 / 时间轴装配 ─────────────────────────────
 
-/// 外层工具栏右组的任务按钮（旧页：无选中时禁用；primary/secondary/destructive 三种皮肤）。
+/// 外层工具栏右组的任务按钮（转调全站唯一皮 `crate::ui::btn_str`，基准＝学术活动页；
+/// `kind` 0=primary（新建任务）1=默认（编辑任务）2=danger（删除任务）；无选中时禁用）。
 fn tool_button(
     label: &'static str,
     kind: u8,
     enabled: impl Fn() -> bool + Clone + 'static,
     on: impl Fn() + 'static,
 ) -> AnyElement {
-    let enabled2 = enabled.clone();
-    let bg = move || match kind {
-        0 => theme().primary,
-        2 => theme().destructive,
-        _ => theme().secondary,
+    let k = match kind {
+        0 => crate::ui::Kind::Primary,
+        2 => crate::ui::Kind::Danger,
+        _ => crate::ui::Kind::Normal,
     };
-    let fg = move || match kind {
-        0 => theme().primary_foreground,
-        2 => AdaptiveColor::rgb(0xFFFFFF, 0xFFFFFF),
-        _ => theme().secondary_foreground,
-    };
-    button()
-        .px(px(14.0))
-        .h(px(30.0))
-        .flex_row()
-        .items_center()
-        .justify_center()
-        .flex_shrink(0.0)
-        .rounded(move || theme().radius)
-        .bg(bg)
-        .text_color(fg)
-        .opacity(move || if enabled() { 1.0 } else { 0.45 })
-        .on_press(move || {
-            if enabled2() {
-                on();
-            }
-        })
-        .child(text(label).text_size(px(13.5)))
-        .into_element()
+    crate::ui::btn_str(label, k, move || !enabled(), on)
 }
 
 /// splitter 竖条（旧 `.vSplitBar` 贯穿全高：5px 条 + 两侧暗边（等价 `box-shadow:0 0 3px rgba(0,0,0,.4)`））。

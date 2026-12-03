@@ -393,64 +393,20 @@ fn filter_input(sig: Signal<String>, placeholder: &'static str, width: f32) -> i
         .text_size(px(13.0))
 }
 
-/// 工具栏按钮：default（描边）/primary/danger 三种皮，disabled 支持闭包。
+/// 工具栏按钮（转调全站唯一皮 `crate::ui::btn_str`，基准＝学术活动页；
+/// `kind` 仍收旧调用写的 `"primary"` / `"danger"` 字符串）。
 fn tbtn(
     label: &'static str,
     kind: &'static str,
     disabled: impl Fn() -> bool + 'static,
     on: impl Fn() + 'static,
-) -> impl IntoElement {
-    let primary = kind == "primary";
-    let danger = kind == "danger";
-    button()
-        .h(px(30.0))
-        .px_3()
-        .flex_row()
-        .items_center()
-        .justify_center()
-        .rounded(move || theme().radius)
-        .disabled(move || disabled())
-        .cursor_pointer()
-        .bg(move || {
-            if primary {
-                theme().primary
-            } else if danger {
-                theme().destructive
-            } else {
-                theme().background
-            }
-        })
-        .text_color(move || {
-            if primary {
-                theme().primary_foreground
-            } else if danger {
-                AdaptiveColor::rgb(0xFFFFFF, 0xFFFFFF)
-            } else {
-                theme().foreground
-            }
-        })
-        .border(px(1.0))
-        .border_color(move || {
-            if primary || danger {
-                theme().primary.opacity(0.0)
-            } else {
-                theme().border
-            }
-        })
-        .hover(|s| {
-            s.bg(move || {
-                if primary {
-                    theme().primary.opacity(0.88)
-                } else if danger {
-                    theme().destructive.opacity(0.88)
-                } else {
-                    theme().accent
-                }
-            })
-        })
-        .active(|s| s.opacity(0.85))
-        .on_press(move || on())
-        .child(text(label).text_size(px(13.0)))
+) -> AnyElement {
+    let k = match kind {
+        "primary" => crate::ui::Kind::Primary,
+        "danger" => crate::ui::Kind::Danger,
+        _ => crate::ui::Kind::Normal,
+    };
+    crate::ui::btn_str(label, k, disabled, on)
 }
 
 /// 单选圆点（reactive checked）。

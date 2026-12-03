@@ -242,3 +242,19 @@ target 目录有并发锁（别的 agent 同时在跑时输出 `Blocking waiting
 - ⚠️ **日期弹层不复用 `POPUP_CLASS`**：`max-h-80`(=320px) 会把约 340px 高的月历截掉一角，`p-1` 又与日历自带内衬叠成双份 → 单列 `DATE_POPUP_CLASS`（去掉这两项，保留 `rounded-lg border-border bg-popover shadow-md`）。`ui::date_field` 已改用它。
 - 验收（实拍同一区域，三页一致）：文档页类型下拉 `.dsh-tmp\s-docs2-crop.png`（基准）、进度页项目下拉 `.dsh-tmp\s-prog-open-crop.png`（此前是黑框那页）、经费页项目下拉 `.dsh-tmp\s-fund-open-crop.png`（此前是透明压表格那页）。
 - ⚠️ **projects 页那条 `.popup_class("max-h-80 min-w-[150px] overflow-y-auto …")` 的 `min-w-[150px]` 被统一掉了**：弹层宽 = max(触发器宽, 内容宽)，该触发器本就 150px，视觉无差；若日后出现「弹层比触发器窄」再单点补 `.list_class`/`popup_style`。
+
+## 实测补充（按钮全站统一皮 · 基准＝学术活动页 · 2026-12-03 晚）
+
+- 用户：「各页面按钮的体验也不一致，都按学术活动页的来」。逐页比对确认差异确实存在，且不只是颜色：
+  - 圆角：活动/预算/设置/工具 = 4（旧 CSS `border-radius:4px`），经费/成果/项目/进度 = `theme().radius`(8) → 一副圆一副方；
+  - 主色：活动/预算/工具 = 硬写 `#0078d4`，经费/成果/项目/进度 = `theme().primary`（当前主题下是**黑**）→ 同页并排就一个蓝一个黑；
+  - 字号：活动 12 / 经费 13 / 进度 13.5 / 工具 12 → 差 1px 就“看着不一样”；
+  - 交互：进度页 `tool_button` **完全没有 hover、没有 cursor_pointer、没有 disabled 语义**（只把 opacity 调到 0.45）；文档页附件按钮同样没有 hover/手型；工具页 h28、其余 h30。
+- ✅ **唯一实现落在 `crate::ui`**：`ui::Kind{Normal,Primary,Danger,Filter,File}` + `ui::btn(label 闭包, kind, disabled 闭包, on)` + `ui::btn_str(固定文案)` + `ui::icon_btn(方形图标按钮 · 带 tooltip)`；规格 = 旧页 `button{padding:6px 14px;border-radius:4px;font-size:12px}`，高 30（Filter 26 / File 28）、`flex_row + items_center + justify_center`、`flex_shrink_0`、`cursor_pointer`、hover（Primary→#005a9e、Danger→#a4262c、Normal→`--accent`、File 不变底）、active `opacity .85`、disabled `opacity .5`。常量 `ui::DANGER_BG/DANGER_HOVER/FS_BTN/adaptive()`。
+  - 旧入口名 `ui::primary_button / ghost_button / danger_button` 全部转调同一实现 → documents / progress 弹窗底那几处零改动就跟上了。
+  - 各页本地 `btn/btn_str/tbtn/tool_button/icon_btn` **保留同名薄壳转调**（签名不变，调用点零改动）；activity/fund/outcomes 的直接 `use crate::ui::{btn, btn_str, Kind}` 把本地实现删掉。settings 的 `Kind` 与 ui 版变体同名，直接 `use crate::ui::Kind;` 即可。
+- ⚠️⚠️ **`.disabled(f)` 只有行为没有视觉**（`nsh-core\element\builder.rs:2478`：挡点击 + 给 `disabled:` 变体，不画任何东西）→ 禁用态必须自己补 `.opacity()`，否则「禁用」和「可用」长得一模一样，用户以为能点。活动页原来就缺这条，本轮在唯一皮里补上（0.5），**所有页面同时受益**（实拍：进度/预算页未选中时的按钮现在明确变淡）。
+  - 要在同一个按钮上用两次 `disabled` 闭包（`.disabled()` + `.opacity()`）就别给调用方加 `Clone` 约束：装进 `Rc<dyn Fn()->bool>` 再分发，`fn btn<L, D: Fn()->bool+'static, F>` 保持最小约束（`btn_str` 同）。
+- ⚠️ 圆角别再写 `theme().radius`（=8）：旧页 button 恒 4px，主题 token 是给卡片用的。
+- 未统一（有意保留，不是漏网）：进度页甘特按钮栏 `gbtn/gbtn_svg/gbtn_split`（旧 jQueryGantt `.btn-toolbar` 的 30×36 扁平图标条 + 1px #dadada 分隔线，属整条工具栏复刻）；滚动条两端 `arrow_btn`；自绘 `check_box/radio`；侧栏导航项与折叠键（壳层）；主页横幅上的半透明刷新键（旧页贴在图上）。文档页动作窗条目 `menu_button` 也保留菜单项皮。
+- 验收（GDI 实拍按钮区，六页同规格）：基准活动页 `.dsh-tmp\b-act-toolbar.png`（添加活动蓝、编辑活动禁用变淡、删除活动红禁用变淡）、文档页 `b-docs-btn.png`、清单页 `b-proj-btn.png`、经费页 `b-fund-btn.png`、进度页 `b-prog-btn.png`、预算编制 `b-budget-btn.png`。

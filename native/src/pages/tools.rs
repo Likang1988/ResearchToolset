@@ -51,11 +51,6 @@ const TEXT2: AdaptiveColor = AdaptiveColor::rgb(0x555555, 0xB5B5B5);
 const MUTED: AdaptiveColor = AdaptiveColor::rgb(0x888888, 0x9A9A9A);
 /// `--accent`
 const ACCENT: AdaptiveColor = AdaptiveColor::rgb(0x0078D4, 0x4CA6E8);
-/// `button.primary-btn:hover` #005a9e
-const ACCENT_DARK: AdaptiveColor = AdaptiveColor::rgb(0x005A9E, 0x2A6FA8);
-/// `button.danger-btn` #d13438 / hover #a4262c
-const DANGER: AdaptiveColor = AdaptiveColor::rgb(0xD13438, 0xB32F33);
-const DANGER_DARK: AdaptiveColor = AdaptiveColor::rgb(0xA4262C, 0x8E2124);
 /// `--hover` rgba(0,0,0,.03)
 const HOVER_BG: AdaptiveColor = AdaptiveColor::rgb(0xF7F7F7, 0x2A2A2A);
 /// `--selected` rgba(0,120,212,.1)（压在白上 ≈ #E6F2FA）
@@ -68,8 +63,6 @@ const INPUT_HOVER: AdaptiveColor = AdaptiveColor::rgb(0xF5F5F5, 0x2E2E2E);
 const INPUT_FOCUS: AdaptiveColor = AdaptiveColor::rgb(0xF1F7FC, 0x1E3A50);
 /// 旧页报错文字色 #c62828
 const ERROR_TEXT: AdaptiveColor = AdaptiveColor::rgb(0xC62828, 0xF28D8D);
-/// 白色（主/危险按钮文字）
-const WHITE: AdaptiveColor = AdaptiveColor::rgb(0xFFFFFF, 0xFFFFFF);
 /// `--font-size`
 const FS: f32 = 12.0;
 /// `--font-size-small`
@@ -103,77 +96,19 @@ enum Kind {
     Back,
 }
 
-/// 旧页按钮（`button{padding:6px 14px;border-radius:4px;font-size:12px}`；
-/// primary = --accent 底白字、悬停 #005a9e；danger = #d13438 底白字、悬停 #a4262c；
-/// disabled = 半透）。固定高按钮文字垂直居中。
+/// 按钮（转调全站唯一皮 `crate::ui::btn_str`，基准＝学术活动页；`Back` 归一到默认描边皮）。
 fn btn(
     label: &'static str,
     kind: Kind,
     disabled: impl Fn() -> bool + Clone + 'static,
     on: impl Fn() + 'static,
-) -> impl IntoElement {
-    let bg = {
-        let d = disabled.clone();
-        move || match kind {
-            Kind::Default | Kind::Back if d() => SURFACE.opacity(0.5),
-            Kind::Default | Kind::Back => SURFACE,
-            Kind::Primary | Kind::Danger if d() => accent_of(kind).opacity(0.5),
-            Kind::Primary => accent_of(kind),
-            Kind::Danger => accent_of(kind),
-        }
+) -> AnyElement {
+    let k = match kind {
+        Kind::Primary => crate::ui::Kind::Primary,
+        Kind::Danger => crate::ui::Kind::Danger,
+        Kind::Default | Kind::Back => crate::ui::Kind::Normal,
     };
-    let hover_bg = {
-        let d = disabled.clone();
-        move || match kind {
-            Kind::Default | Kind::Back if d() => SURFACE,
-            Kind::Default | Kind::Back => HOVER_BG,
-            Kind::Primary => ACCENT_DARK,
-            Kind::Danger => DANGER_DARK,
-        }
-    };
-    let fg = move || match kind {
-        Kind::Primary | Kind::Danger => WHITE,
-        _ => TEXT,
-    };
-    button()
-        .h(px(28.0))
-        .px(px(14.0))
-        .flex_row()
-        .items_center()
-        .justify_center()
-        .rounded(match kind {
-            Kind::Back => px(8.0),
-            _ => px(4.0),
-        })
-        .border(px(1.0))
-        .border_color(move || match kind {
-            Kind::Primary => ACCENT,
-            Kind::Danger => DANGER,
-            _ => BORDER,
-        })
-        .bg(bg)
-        .text_color(fg)
-        .disabled(move || disabled())
-        .cursor_pointer()
-        .hover(|s| s.bg(hover_bg.clone()))
-        .active(|s| s.opacity(0.85))
-        .on_press(move || on())
-        .child(
-            text(label)
-                .text_size(px(FS))
-                .text_color(move || match kind {
-                    Kind::Primary | Kind::Danger => WHITE,
-                    _ => TEXT,
-                }),
-        )
-}
-
-/// primary/danger 的常态底色（供 `btn` 的 bg 闭包用）。
-fn accent_of(kind: Kind) -> AdaptiveColor {
-    match kind {
-        Kind::Danger => DANGER,
-        _ => ACCENT,
-    }
+    crate::ui::btn_str(label, k, disabled, on)
 }
 
 /// `.expense-toolbar` 的「← 返回」。

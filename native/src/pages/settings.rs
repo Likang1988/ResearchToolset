@@ -31,6 +31,7 @@ use research_toolset_core::models::Actionlog;
 use research_toolset_core::services::expense;
 
 use crate::state;
+use crate::ui::Kind;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 常量（照旧页）
@@ -516,78 +517,16 @@ impl Ctl {
 // 本页私有皮（照抄旧 fluent.css 的度量）
 // ─────────────────────────────────────────────────────────────────────────────
 
-#[derive(Clone, Copy, PartialEq)]
-enum Kind {
-    Normal,
-    Primary,
-    Danger,
-}
-
-/// 按钮（旧 `button` / `.primary-btn` / `.danger-btn`）：12px 字、6/14 内衬、
-/// 4px 圆角、1px 描边、disabled 半透明；固定高度文字垂直居中。
+/// 按钮（转调全站唯一皮 `crate::ui::btn`，基准＝学术活动页；12px 字、6/14 内衬、
+/// 4px 圆角、1px 描边、disabled 半透、固定高度文字垂直居中）。
 fn tbtn(
     label: impl IntoReactive<SharedString> + 'static,
-    kind: Kind,
-    disabled: impl Fn() -> bool + Clone + 'static,
+    kind: crate::ui::Kind,
+    disabled: impl Fn() -> bool + 'static,
     on: impl Fn() + 'static,
 ) -> AnyElement {
-    let primary = kind == Kind::Primary;
-    let danger = kind == Kind::Danger;
-    let press_disabled = disabled.clone();
-    button()
-        .h(px(30.0))
-        .px(px(14.0))
-        .flex_row()
-        .items_center()
-        .justify_center()
-        .rounded(px(4.0))
-        .cursor_pointer()
-        .disabled(move || disabled())
-        .bg(move || {
-            if primary {
-                theme().primary
-            } else if danger {
-                theme().destructive
-            } else {
-                theme().card
-            }
-        })
-        .text_color(move || {
-            if primary || danger {
-                AdaptiveColor::rgb(0xFFFFFF, 0xFFFFFF)
-            } else {
-                theme().foreground
-            }
-        })
-        .border(px(1.0))
-        .border_color(move || {
-            if primary {
-                theme().primary
-            } else if danger {
-                theme().destructive
-            } else {
-                theme().border
-            }
-        })
-        .hover(|s| {
-            s.bg(move || {
-                if primary {
-                    theme().primary.opacity(0.88)
-                } else if danger {
-                    theme().destructive.opacity(0.88)
-                } else {
-                    theme().accent
-                }
-            })
-        })
-        .active(|s| s.opacity(0.85))
-        .on_press(move || {
-            if !press_disabled() {
-                on();
-            }
-        })
-        .child(text(label).text_size(px(12.0)))
-        .into_element()
+    let r = label.into_reactive();
+    crate::ui::btn(move || r.get(), kind, disabled, on)
 }
 
 /// 可展开卡片（旧 `.help-card`）：标题栏 12/16 内衬 + 15px 半粗 + ▾（展开转 180°），

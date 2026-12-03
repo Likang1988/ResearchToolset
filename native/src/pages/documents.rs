@@ -933,10 +933,12 @@ fn attach_cell(row: &DocRow, ctx: Ctx) -> View {
             button()
                 .px_2()
                 .py(px(4.0))
-                .rounded(px(6.0))
+                .rounded(px(4.0))
                 .border(px(1.0))
                 .border_color(move || theme().input)
-                .active(|s| s.opacity(0.8))
+                .cursor_pointer()
+                .hover(|s| s.bg(move || theme().accent))
+                .active(|s| s.opacity(0.85))
                 .on_press(move || {
                     let ctx = ctx;
                     ctx.att_id.set(id);

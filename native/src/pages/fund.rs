@@ -641,73 +641,10 @@ fn balance_of(tree: &TreeVm) -> Option<(f64, Vec<(String, f64)>)> {
 // 皮层积木（NSH 组件零外观，样式统一在这里；定高按钮一律 flex_row+items_center+justify_center）
 // ─────────────────────────────────────────────────────────────────────────────
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Kind {
-    /// 描边按钮（旧 button 默认）
-    Normal,
-    /// 旧 .primary-btn
-    Primary,
-    /// 旧 .danger-btn
-    Danger,
-}
+// 按钮皮（Kind / btn / btn_str）全站唯一，见 `crate::ui`（基准＝学术活动页）；本页只转调，不再自绘。
+use crate::ui::{btn, btn_str, Kind};
 
-fn btn<L, D, F>(label: L, kind: Kind, disabled: D, on: F) -> AnyElement
-where
-    L: Fn() -> SharedString + 'static,
-    D: Fn() -> bool + 'static,
-    F: Fn() + 'static,
-{
-    button()
-        .h(px(30.0))
-        .px_3()
-        .flex_row()
-        .items_center()
-        .justify_center()
-        .rounded(move || theme().radius)
-        .disabled(move || disabled())
-        .cursor_pointer()
-        .bg(move || match kind {
-            Kind::Primary => theme().primary,
-            Kind::Danger => theme().destructive,
-            Kind::Normal => theme().background,
-        })
-        .text_color(move || match kind {
-            Kind::Primary => theme().primary_foreground,
-            Kind::Danger => AdaptiveColor::rgb(0xFFFFFF, 0xFFFFFF),
-            Kind::Normal => theme().foreground,
-        })
-        .border(px(1.0))
-        .border_color(move || match kind {
-            Kind::Normal => theme().border,
-            _ => theme().border.opacity(0.0),
-        })
-        .hover(|s| {
-            s.bg(move || match kind {
-                Kind::Primary => theme().primary.opacity(0.88),
-                Kind::Danger => theme().destructive.opacity(0.88),
-                Kind::Normal => theme().accent,
-            })
-        })
-        .active(|s| s.opacity(0.85))
-        .on_press(move || on())
-        .child(
-            text(label)
-                .text_size(px(13.0))
-                .text_color(move || match kind {
-                    Kind::Primary => theme().primary_foreground,
-                    Kind::Danger => AdaptiveColor::rgb(0xFFFFFF, 0xFFFFFF),
-                    Kind::Normal => theme().foreground,
-                }),
-        )
-        .into_element()
-}
-
-/// 固定文案按钮。
-fn btn_str(label: &'static str, kind: Kind, disabled: impl Fn() -> bool + 'static, on: impl Fn() + 'static) -> AnyElement {
-    btn(move || SharedString::from(label), kind, disabled, on)
-}
-
-/// 28×28 / 16×16 图标按钮（透明底、hover 底色+描边、active 选中底+accent）。
+/// 28×28 / 16×16 图标按钮（转调 `crate::ui::icon_btn`：描边、hover `--accent` 底、active 选中色）。
 fn icon_btn(
     size: f32,
     glyph: &'static str,
@@ -715,50 +652,7 @@ fn icon_btn(
     active: impl Fn() -> bool + Clone + 'static,
     on: impl Fn() + 'static,
 ) -> AnyElement {
-    let tip = SharedString::from(title);
-    let color = {
-        let active = active.clone();
-        move || {
-            if active() {
-                theme().primary
-            } else {
-                theme().muted_foreground
-            }
-        }
-    };
-    view()
-        .w(px(size))
-        .h(px(size))
-        .flex_shrink_0()
-        .flex_row()
-        .items_center()
-        .justify_center()
-        .rounded(px(4.0))
-        .tooltip(crate::ui::tip(text(tip)))
-        .cursor_pointer()
-        .bg({
-            let active = active.clone();
-            move || {
-                if active() {
-                    theme().accent
-                } else {
-                    theme().background.opacity(0.0)
-                }
-            }
-        })
-        .border(px(1.0))
-        .border_color(move || {
-            if active() {
-                theme().border
-            } else {
-                theme().border.opacity(0.0)
-            }
-        })
-        .hover(|s| s.bg(move || theme().muted))
-        .active(|s| s.opacity(0.85))
-        .on_press(move || on())
-        .child(text(glyph).text_size(px(size * 0.58)).text_color(color))
-        .into_element()
+    crate::ui::icon_btn(size, glyph, title, active, || false, on)
 }
 
 /// 自绘勾选框（NSH 无图标资源，勾选态由闭包给）。

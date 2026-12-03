@@ -2,6 +2,8 @@
 //!
 //! NSH 的基础组件是无样式皮层，样式在本模块统一——改一处全站生效。
 
+use std::rc::Rc;
+
 use chrono::NaiveDate;
 use nsh_base::{
     button, date_picker, theme, tooltip, DatePickerValue, DateTime, PickedDate, TooltipElement,
@@ -215,62 +217,193 @@ pub fn page_header(title: &'static str, subtitle: &'static str) -> View {
         )
 }
 
-/// 主按钮（primary 底色）。
-///
-/// 一律 `flex_row + items_center + justify_center`：调用方给固定高度时文字垂直居中
-/// （旧页 button 都是 `padding:6px 14px` 的行内盒，浏览器天然居中）。
-pub fn primary_button(label: &'static str, on_press: impl Fn() + 'static) -> impl IntoElement {
-    button()
-        .flex_row()
-        .items_center()
-        .justify_center()
-        .px(px(14.0))
-        .py(px(8.0))
-        .rounded(move || theme().radius)
-        .bg(move || theme().primary)
-        .active(|s| s.opacity(0.85))
-        .on_press(move || on_press())
-        .child(
-            text(label)
-                .text_size(px(13.5))
-                .text_color(move || theme().primary_foreground),
-        )
+// ───────────────────────── 按钮（全站唯一皮 · 基准＝学术活动页） ─────────────────────────
+//
+// 用户 2026-12-03 指示「各页面按钮的体验也不一致，都按学术活动页的来」。基准规格取自旧页
+// `button{padding:6px 14px;border-radius:4px;font-size:12px}`，活动页那套皮就是它的忠实复刻：
+// 固定高 30（Filter 26 / File 28）+ `flex_row + items_center + justify_center`（定高必垂直居中）
+// + `cursor_pointer` + hover 换底 + active `opacity .85` + disabled 半透。
+//
+// ⚠️ 三条踩过的坑：
+// 1. `.disabled(f)` **只挡点击，不给视觉**（`nsh_core\element\builder.rs:2478`），要自己补
+//    `.opacity()`，否则禁用态和可用态长得一样（活动页原来就缺这条，本轮一起补上，各页同权）；
+// 2. 圆角一律 `px(4.0)`，**不要用 `theme().radius`**（那是 8，会变成另一副样子）；
+// 3. 字号一律 `FS_BTN`(12)，不要用 13/13.5——差 1px 就“看着不一样”。
+
+/// 按钮语气（全站唯一枚举）。
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// 旧 `button` 默认（卡底 + 描边，hover `--accent` 底）
+    Normal,
+    /// 旧 `.primary-btn`：`#0078d4` 底白字，hover `#005a9e`（深色主题 `#4cc2ff`）
+    Primary,
+    /// 旧 `.danger-btn`：`#d13438` 底白字，hover `#a4262c`
+    Danger,
+    /// 旧 `.expense-filter button`：灰底、26 高、10 内衬（筛选条用）
+    Filter,
+    /// 旧 `.file-select-btn`：描边、28 高、hover 不变底
+    File,
 }
 
-/// 次级按钮（muted 底）。
-pub fn ghost_button(label: &'static str, on_press: impl Fn() + 'static) -> impl IntoElement {
-    button()
-        .flex_row()
-        .items_center()
-        .justify_center()
-        .px(px(14.0))
-        .py(px(8.0))
-        .rounded(move || theme().radius)
-        .bg(move || theme().secondary)
-        .border_b(px(1.0))
-        .border_color(move || theme().border)
-        .active(|s| s.opacity(0.8))
-        .on_press(move || on_press())
-        .child(
-            text(label)
-                .text_size(px(13.5))
-                .text_color(move || theme().secondary_foreground),
-        )
+/// 危险色（浅/深同值）。
+pub const DANGER_BG: u32 = 0xD134_38;
+/// 危险色 hover。
+pub const DANGER_HOVER: u32 = 0xA426_2C;
+/// 按钮字号（旧页 12px）。
+pub const FS_BTN: f32 = 12.0;
+
+/// 浅/深主题成对色（旧 CSS 硬编码色在深色主题下按文末 dark 变量近似）。
+pub fn adaptive(light: u32, dark: u32) -> AdaptiveColor {
+    AdaptiveColor::rgb(light, dark)
 }
 
-/// 危险按钮（destructive）。
-pub fn danger_button(label: &'static str, on_press: impl Fn() + 'static) -> impl IntoElement {
+/// 通用按钮：`label`/`disabled` 都是闭包（受控），`on` 是点击动作。
+pub fn btn<L, D, F>(label: L, kind: Kind, disabled: D, on: F) -> AnyElement
+where
+    L: Fn() -> SharedString + 'static,
+    D: Fn() -> bool + 'static,
+    F: Fn() + 'static,
+{
+    let (h, padx) = match kind {
+        Kind::Filter => (26.0, 10.0),
+        Kind::File => (28.0, 12.0),
+        _ => (30.0, 14.0),
+    };
+    // `disabled` 要用两处（挡点击 + 半透视觉），装进 Rc 免得给调用方强加 Clone 约束
+    let dis: Rc<dyn Fn() -> bool> = Rc::new(disabled);
     button()
+        .h(px(h))
+        .px(px(padx))
         .flex_row()
         .items_center()
         .justify_center()
-        .px(px(14.0))
-        .py(px(8.0))
-        .rounded(move || theme().radius)
-        .bg(move || theme().destructive)
+        .rounded(px(4.0))
+        .flex_shrink_0()
+        .disabled({
+            let dis = dis.clone();
+            move || dis()
+        })
+        .opacity(move || if dis() { 0.5_f32 } else { 1.0_f32 })
+        .cursor_pointer()
+        .bg(move || match kind {
+            Kind::Primary => adaptive(0x0078_D4, 0x4C_C2FF),
+            Kind::Danger => adaptive(DANGER_BG, DANGER_BG),
+            Kind::Filter => adaptive(0xF5F5F5, 0x1F2123),
+            Kind::Normal | Kind::File => theme().card,
+        })
+        .border(px(1.0))
+        .border_color(move || match kind {
+            Kind::Primary => adaptive(0x0078_D4, 0x4C_C2FF),
+            Kind::Danger => adaptive(DANGER_BG, DANGER_BG),
+            _ => theme().border,
+        })
+        .hover(|s| {
+            s.bg(move || match kind {
+                Kind::Primary => adaptive(0x005A_9E, 0x4C_C2FF),
+                Kind::Danger => adaptive(DANGER_HOVER, DANGER_HOVER),
+                Kind::File => theme().card,
+                _ => theme().accent,
+            })
+        })
         .active(|s| s.opacity(0.85))
-        .on_press(move || on_press())
-        .child(text(label).text_size(px(13.5)).text_color(hsla(1.0, 1.0, 1.0, 1.0)))
+        .on_press(move || on())
+        .child(
+            text(label)
+                .text_size(px(FS_BTN))
+                .text_color(move || match kind {
+                    Kind::Primary | Kind::Danger => AdaptiveColor::rgb(0xFF_FF_FF, 0xFF_FF_FF),
+                    _ => theme().foreground,
+                }),
+        )
+        .into_element()
+}
+
+/// 固定文案按钮（绝大多数工具栏/弹窗底按钮用这个）。
+pub fn btn_str(
+    label: &'static str,
+    kind: Kind,
+    disabled: impl Fn() -> bool + 'static,
+    on: impl Fn() + 'static,
+) -> AnyElement {
+    btn(move || SharedString::from(label), kind, disabled, on)
+}
+
+/// 方形图标按钮（`size` 见方、字形居中、带 tooltip）：表格里「附件/凭据」这类小按钮的统一皮，
+/// 与 `btn` 同一套 hover/active/disabled 语义（圆角 4、描边、hover `--accent`）。
+pub fn icon_btn(
+    size: f32,
+    glyph: &'static str,
+    title: &'static str,
+    active: impl Fn() -> bool + 'static,
+    disabled: impl Fn() -> bool + 'static,
+    on: impl Fn() + 'static,
+) -> AnyElement {
+    let act: Rc<dyn Fn() -> bool> = Rc::new(active);
+    let dis: Rc<dyn Fn() -> bool> = Rc::new(disabled);
+    let border = {
+        let act = act.clone();
+        move || {
+            if act() {
+                theme().primary.opacity(0.4)
+            } else {
+                theme().border
+            }
+        }
+    };
+    view()
+        .w(px(size))
+        .h(px(size))
+        .flex_shrink_0()
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .rounded(px(4.0))
+        .tooltip(tip(text(title.to_string()).text_size(px(12.0))))
+        .cursor_pointer()
+        .border(px(1.0))
+        .border_color(border)
+        .bg(move || theme().card)
+        .opacity({
+            let dis = dis.clone();
+            move || if dis() { 0.5_f32 } else { 1.0_f32 }
+        })
+        .hover(|s| s.bg(move || theme().accent))
+        .active(|s| s.opacity(0.85))
+        .on_press(move || {
+            if !dis() {
+                on();
+            }
+        })
+        .child(
+            text(SharedString::from(glyph.to_string()))
+                .text_size(px(size * 0.58))
+                .text_color({
+                    let act = act.clone();
+                    move || {
+                        if act() {
+                            theme().primary
+                        } else {
+                            theme().muted_foreground
+                        }
+                    }
+                }),
+        )
+        .into_element()
+}
+
+/// 主按钮（旧名保留，转调唯一皮）。
+pub fn primary_button(label: &'static str, on_press: impl Fn() + 'static) -> AnyElement {
+    btn_str(label, Kind::Primary, || false, on_press)
+}
+
+/// 次级按钮（旧名保留，转调唯一皮；旧 `ghost`＝默认描边）。
+pub fn ghost_button(label: &'static str, on_press: impl Fn() + 'static) -> AnyElement {
+    btn_str(label, Kind::Normal, || false, on_press)
+}
+
+/// 危险按钮（旧名保留，转调唯一皮）。
+pub fn danger_button(label: &'static str, on_press: impl Fn() + 'static) -> AnyElement {
+    btn_str(label, Kind::Danger, || false, on_press)
 }
 
 /// 小徽章（状态标签）。

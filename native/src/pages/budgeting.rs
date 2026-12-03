@@ -1289,55 +1289,19 @@ enum Tone {
     Danger,
 }
 
-/// 工具栏按钮（旧 `button{padding:6px 14px;border-radius:4px;font-size:12px}`）。
+/// 工具栏按钮（转调全站唯一皮 `crate::ui::btn_str`，基准＝学术活动页）。
 fn btn(
     label: &'static str,
     tone: Tone,
-    disabled: impl Fn() -> bool + Clone + 'static,
+    disabled: impl Fn() -> bool + 'static,
     on: impl Fn() + 'static,
 ) -> AnyElement {
-    button()
-        .h(px(30.0))
-        .px(px(14.0))
-        .flex_row()
-        .items_center()
-        .justify_center()
-        .rounded(px(4.0))
-        .disabled({
-            let disabled = disabled.clone();
-            move || disabled()
-        })
-        .opacity(move || if disabled() { 0.5_f32 } else { 1.0_f32 })
-        .cursor_pointer()
-        .bg(move || match tone {
-            Tone::Primary => theme().primary,
-            Tone::Danger => AdaptiveColor::rgb(0xD13438, 0xD13438),
-            Tone::Normal => theme().card,
-        })
-        .border(px(1.0))
-        .border_color(move || match tone {
-            Tone::Primary => theme().primary,
-            Tone::Danger => AdaptiveColor::rgb(0xD13438, 0xD13438),
-            Tone::Normal => theme().border,
-        })
-        .hover(|s| {
-            s.bg(move || match tone {
-                Tone::Primary => AdaptiveColor::rgb(0x005A9E, 0x2A7FB5),
-                Tone::Danger => AdaptiveColor::rgb(0xA4262C, 0xA4262C),
-                Tone::Normal => theme().accent,
-            })
-        })
-        .active(|s| s.opacity(0.85))
-        .on_press(move || on())
-        .child(
-            text(label)
-                .text_size(px(12.0))
-                .text_color(move || match tone {
-                    Tone::Primary | Tone::Danger => AdaptiveColor::rgb(0xFFFFFF, 0xFFFFFF),
-                    Tone::Normal => theme().foreground,
-                }),
-        )
-        .into_element()
+    let kind = match tone {
+        Tone::Primary => crate::ui::Kind::Primary,
+        Tone::Danger => crate::ui::Kind::Danger,
+        Tone::Normal => crate::ui::Kind::Normal,
+    };
+    crate::ui::btn_str(label, kind, disabled, on)
 }
 
 /// 旧 `.bt-btn-sep`（1×20 竖线，左右 2px）。

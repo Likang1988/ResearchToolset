@@ -46,6 +46,7 @@ use research_toolset_core::services::activity::{
 use research_toolset_core::DbError;
 
 use crate::state;
+use crate::ui::{adaptive, btn, btn_str, Kind};
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 常量（逐字抄旧页 / fluent.css）
@@ -59,19 +60,16 @@ const ALL_STATUS: &str = "全部状态";
 
 /// 警示红（旧 `.hint style color`、`.form-error`、`voucher-btn.missing`）。
 const RED: u32 = 0xC62828;
-/// 旧 `button.danger-btn` 底色 / hover。
-const DANGER_BG: u32 = 0xD134_38;
-const DANGER_HOVER: u32 = 0xA4262C;
 /// 旧 `.voucher-btn.missing` 边框。
 const MISS_BORDER: u32 = 0xE0A3A3;
 /// 旧 `.form-info` 底色。
 const INFO_BG: u32 = 0xF0F6FF;
 
-/// 旧 `.page-title`（16px / 600）与 `.expense-filter`（13px）等字号。
+/// 旧 `.page-title`（16px / 600）与 `.expense-filter`（13px）等字号
+/// （按钮字号在 `crate::ui::FS_BTN`，全站唯一皮）。
 const FS_LABEL: f32 = 13.0;
 const FS_CELL: f32 = 13.0;
 const FS_HEAD: f32 = 12.0;
-const FS_BTN: f32 = 12.0;
 const FS_BTN_MENU: f32 = 13.0;
 const FS_TITLE: f32 = 16.0;
 
@@ -325,88 +323,8 @@ struct AttAsk {
 // 皮层积木（定高按钮/标签一律 flex_row + items_center + justify_center）
 // ─────────────────────────────────────────────────────────────────────────────
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Kind {
-    /// 旧 `button` 默认（白底描边）
-    Normal,
-    /// 旧 `.primary-btn`
-    Primary,
-    /// 旧 `.danger-btn`
-    Danger,
-    /// 旧 `.expense-filter button`（灰底紧凑）
-    Filter,
-    /// 旧 `.file-select-btn`（描边、hover 变蓝；danger 变体红字）
-    File,
-}
-
-/// 通用按钮（旧 `button`：font 12 / padding 6px 14px / radius 4 / 边框 var(--border)）。
-fn btn<L, D, F>(label: L, kind: Kind, disabled: D, on: F) -> AnyElement
-where
-    L: Fn() -> SharedString + 'static,
-    D: Fn() -> bool + 'static,
-    F: Fn() + 'static,
-{
-    let (h, padx) = match kind {
-        Kind::Filter => (26.0, 10.0),
-        Kind::File => (28.0, 12.0),
-        _ => (30.0, 14.0),
-    };
-    button()
-        .h(px(h))
-        .px(px(padx))
-        .flex_row()
-        .items_center()
-        .justify_center()
-        .rounded(px(4.0))
-        .flex_shrink_0()
-        .disabled(move || disabled())
-        .cursor_pointer()
-        .bg(move || match kind {
-            Kind::Primary => adaptive(0x0078D4, 0x4CC2FF),
-            Kind::Danger => adaptive(DANGER_BG, DANGER_BG),
-            Kind::Filter => adaptive(0xF5F5F5, 0x1F2123),
-            Kind::Normal | Kind::File => theme().card,
-        })
-        .border(px(1.0))
-        .border_color(move || match kind {
-            Kind::Primary => adaptive(0x0078D4, 0x4CC2FF),
-            Kind::Danger => adaptive(DANGER_BG, DANGER_BG),
-            _ => theme().border,
-        })
-        .hover(|s| {
-            s.bg(move || match kind {
-                Kind::Primary => adaptive(0x005A9E, 0x4CC2FF),
-                Kind::Danger => adaptive(DANGER_HOVER, DANGER_HOVER),
-                Kind::File => theme().card,
-                _ => theme().accent,
-            })
-        })
-        .active(|s| s.opacity(0.85))
-        .on_press(move || on())
-        .child(
-            text(label)
-                .text_size(px(FS_BTN))
-                .text_color(move || match kind {
-                    Kind::Primary | Kind::Danger => AdaptiveColor::rgb(0xFFFFFF, 0xFFFFFF),
-                    _ => theme().foreground,
-                }),
-        )
-        .into_element()
-}
-
-fn btn_str(
-    label: &'static str,
-    kind: Kind,
-    disabled: impl Fn() -> bool + 'static,
-    on: impl Fn() + 'static,
-) -> AnyElement {
-    btn(move || SharedString::from(label), kind, disabled, on)
-}
-
-/// 主题相关的浅色/深色双值色（旧 CSS 硬编码色在深色主题下按文末 dark 变量近似）。
-fn adaptive(light: u32, dark: u32) -> AdaptiveColor {
-    AdaptiveColor::rgb(light, dark)
-}
+// 按钮皮（Kind / btn / btn_str / adaptive / DANGER_*）全站唯一，见 `crate::ui`；
+// 本页即「基准页」，其余页面都转调同一实现，这里只留本页特有的皮积木。
 
 /// 自绘勾选框（旧 `input[type=checkbox]` 16px）。
 fn check_box(checked: impl Fn() -> bool + Clone + 'static, on_toggle: impl Fn() + 'static) -> AnyElement {
