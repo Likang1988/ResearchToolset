@@ -269,3 +269,11 @@ target 目录有并发锁（别的 agent 同时在跑时输出 `Blocking waiting
 - 没接的一条：旧窗口 `minWidth/minHeight = 960×640`。`WindowAttributes.min_size` 是 nullable 字段（宏生成 → `Option<Option<Size<Points>>>`，双层 `Some`），塞进去后 client 会按根布局固有最小尺寸被撑大（同上 1444×1136），首屏尺寸反而偏离旧版 → 先不接，注释写在 `lib.rs::WINDOW_W/H`。
 - 验收：`.dsh-tmp\title-final.png`（标题栏 = 旧 logo + 「科研工具集」）、`.dsh-tmp\exe-icon-final.png`（`ExtractAssociatedIcon` 从 exe 里取出来的就是那张 logo → 资源管理器/固定到任务栏也一致）、`.dsh-tmp\win-rect.ps1`（DPI-aware 量窗口：2334×1569 px / client 1320×860 pt / dpi 168）、`GetWindowText` 返回「科研工具集」。
 - 🛠 顺带留了个可复用探针：`.dsh-tmp\win-rect.ps1`（DPI-aware 的 GetWindowRect/GetClientRect/GetDpiForWindow 三件套）。**注意 `raise-win.ps1` 打印的 rect 与 DPI-unaware 进程的 `GetWindowRect` 差 1.75 倍**，量的时候先确认脚本自己知不知道 DPI。
+
+## 实测补充（侧栏：折叠按钮上移 + 对齐 + 选中竖条两态同位 · 2026-12-03 夜）
+
+- 用户三件事：① 展开/折叠按钮偏移；② 把它挪到「主页」之上；③ 选中项左侧强调条在展开态跑到按钮外面，要求「留在原来位置不动」。
+- ① 根因：`collapse_btn` 折叠态既没有 `justify_center`（旧 CSS `.sidebar.collapsed .sidebar-collapse-btn{justify-content:center;padding:0}`），又自带 `mx(6)` 而它挂的容器**没有** `px(6)`（导航项那段有）→ 折叠时 chevron 顶在左边，和上面居中的图标列错开。修法：按钮改放进导航段（`.px(6).gap(2)` 那个 section）的第一个 child，去掉自身 `mx`，折叠态 `.when(is_collapsed, |v| v.justify_center())`，展开态留 `.pl(12)` → 两态 chevron 墨迹 x 都落在导航图标列（实测 47..72 物理 px，与 home 图标同一包络）。
+- ② 旧页在底部（`.sidebar{…}` 最后 + `.bottom{margin-top:auto}` 之后），按用户指示**有意偏离**；底部只剩「设置」+ 其上 1px 分隔线（实测折叠态底部截图无残留按钮）。
+- ③ 旧 CSS `.nav-item.active::before` 展开态 `left:-6px`（相对 item 盒，配合段内衬 6 → 正好贴侧栏左缘），折叠态 `left:4px`（胶囊内）。NSH 里 absolute 定位同样按 item 盒算 → 展开态竖条确实落在胶囊外面 6px 处（与旧页一致但用户判错）。修法：一律 `left(4px)`，两态同位，实测展开/折叠竖条都在物理 x=30 起（= 客户端 12 + 内衬 6·1.75 + 4·1.75）。
+- 🛠 **量侧栏几何的正确姿势**：窗口 rect 含 DWM 不可见边框，**客户区左缘在物理 x=12**（`raise-win.ps1 -X 0 -Y 0` 之后），别按 0 算；顶栏占 ~56 物理 px，所以「侧栏 y=0」在物理 y≈56。用 PIL 按颜色（选中底 ≈ rgb(228,240,248)、强调条 ≈ #0078D4）扫行取包络，比肉眼量缩放图可靠。
