@@ -138,7 +138,7 @@ fn enum_select(
                 .border(px(1.0))
                 .border_color(move || theme().input)
                 .bg(crate::ui::field_bg())
-                .hover(|s| s.bg(move || theme().accent))
+                .hover(|s| s.bg(move || crate::ui::hover_bg()))
                 .overflow_hidden()
                 .child(text(move || sig.get()).text_size(px(13.0)).text_color(move || theme().foreground))
                 .child(
@@ -160,12 +160,12 @@ fn check_box(on: bool, on_press: impl Fn() + 'static) -> impl IntoElement {
         .rounded(px(crate::ui::FIELD_RADIUS))
         .border(px(1.0))
         .border_color(move || theme().input)
-        .bg(move || if on { theme().primary } else { theme().background })
+        .bg(move || if on { crate::ui::accent() } else { theme().background })
         .on_press(on_press)
         .child(on.then(|| {
             text("✓")
                 .text_size(px(12.0))
-                .text_color(move || theme().primary_foreground)
+                .text_color(move || crate::ui::accent_foreground())
         }))
 }
 
@@ -250,7 +250,7 @@ fn menu_button(
         .py(px(8.0))
         .rounded(px(crate::ui::FIELD_RADIUS))
         .items_center()
-        .hover(|s| s.bg(move || theme().accent))
+        .hover(|s| s.bg(move || crate::ui::hover_bg()))
         .active(|s| s.opacity(0.8))
         .on_press(on_press)
         .child(
@@ -938,7 +938,7 @@ fn attach_cell(row: &DocRow, ctx: Ctx) -> View {
                 .border(px(1.0))
                 .border_color(move || theme().input)
                 .cursor_pointer()
-                .hover(|s| s.bg(move || theme().accent))
+                .hover(|s| s.bg(move || crate::ui::hover_bg()))
                 .active(|s| s.opacity(0.85))
                 .on_press(move || {
                     let ctx = ctx;
@@ -952,7 +952,7 @@ fn attach_cell(row: &DocRow, ctx: Ctx) -> View {
                             if missing {
                                 theme().destructive
                             } else if has {
-                                theme().primary
+                                crate::ui::accent()
                             } else {
                                 theme().muted_foreground
                             }
@@ -1019,7 +1019,7 @@ fn project_select(ctx: Ctx) -> AnyElement {
                     .border(px(1.0))
                     .border_color(move || theme().input)
                     .bg(crate::ui::field_bg())
-                    .hover(|s| s.bg(move || theme().accent))
+                    .hover(|s| s.bg(move || crate::ui::hover_bg()))
                     .overflow_hidden()
                     .child(text(label).text_size(px(13.0)).text_color(move || theme().foreground))
                     .child(
@@ -1193,7 +1193,7 @@ fn table_body(ctx: Ctx) -> AnyElement {
                     .py(px(7.0))
                     .border_b(px(1.0))
                     .border_color(move || theme().border)
-                    .hover(|s| s.bg(move || theme().accent))
+                    .hover(|s| s.bg(move || crate::ui::hover_bg()))
                     .child(check_box(checked, move || toggle_id(sel_sig, id)))
                     .child(cell(d.name.clone(), 200.0, true))
                     .child(cell(d.doc_type.clone(), 90.0, false))

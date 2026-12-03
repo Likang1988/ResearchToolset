@@ -580,7 +580,7 @@ fn check_box(
             let checked = checked.clone();
             move || {
                 if checked() {
-                    theme().primary
+                    crate::ui::accent()
                 } else {
                     theme().background
                 }
@@ -591,7 +591,7 @@ fn check_box(
             let checked = checked;
             text(move || if checked() { "✓" } else { "" })
                 .text_size(px(12.0))
-                .text_color(move || theme().primary_foreground)
+                .text_color(move || crate::ui::accent_foreground())
         })
         .into_element()
 }
@@ -815,7 +815,7 @@ fn close_button(on_close: impl Fn() + 'static) -> AnyElement {
         .justify_center()
         .rounded(px(crate::ui::FIELD_RADIUS))
         .cursor_pointer()
-        .hover(|s| s.bg(move || theme().accent))
+        .hover(|s| s.bg(move || crate::ui::hover_bg()))
         .on_press(move || on_close())
         .child(
             text("×")
@@ -1698,7 +1698,7 @@ fn attach_btn(ctl: Ctl, id: i64, has: bool, missing: bool) -> AnyElement {
             if missing {
                 AdaptiveColor::rgb(0xE0A3A3, 0xE0A3A3)
             } else if has {
-                theme().primary.opacity(0.4)
+                crate::ui::accent().opacity(0.4)
             } else {
                 theme().border
             }
@@ -1718,7 +1718,7 @@ fn attach_btn(ctl: Ctl, id: i64, has: bool, missing: bool) -> AnyElement {
                     if missing {
                         theme().destructive
                     } else if has {
-                        theme().primary
+                        crate::ui::accent()
                     } else {
                         theme().muted_foreground
                     }
@@ -1765,7 +1765,7 @@ fn attach_item(ctl: Ctl, label: &'static str, o: OutcomeVm, action: &'static str
         .py(px(6.0))
         .rounded(px(crate::ui::FIELD_RADIUS))
         .cursor_pointer()
-        .hover(|s| s.bg(move || theme().accent))
+        .hover(|s| s.bg(move || crate::ui::hover_bg()))
         .on_press(move || ctl.attachment_action(o.clone(), action))
         .child(
             text(label)

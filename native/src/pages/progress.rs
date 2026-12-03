@@ -2008,7 +2008,7 @@ fn checkbox_row(label: &'static str, on: Signal<bool>) -> impl IntoElement {
                 .border_color(move || theme().border)
                 .bg(move || {
                     if on.get() {
-                        theme().primary
+                        crate::ui::accent()
                     } else {
                         theme().input
                     }

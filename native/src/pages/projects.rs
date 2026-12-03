@@ -420,7 +420,7 @@ fn radio(ctl: Ctl, id: i64) -> impl IntoElement {
         .border(px(1.0))
         .border_color(move || {
             if ctl.selected.get() == id {
-                theme().primary
+                crate::ui::accent()
             } else {
                 theme().input
             }
@@ -431,7 +431,7 @@ fn radio(ctl: Ctl, id: i64) -> impl IntoElement {
                     view()
                         .size(px(8.0))
                         .rounded(px(999.0))
-                        .bg(move || theme().primary)
+                        .bg(move || crate::ui::accent())
                         .into_element(),
                 )
             } else {
@@ -830,9 +830,9 @@ fn row_node(ctl: Ctl, row: ReadSignal<RowVm>) -> AnyElement {
         .w_full()
         .border_b(px(1.0))
         .border_color(move || theme().border.opacity(0.45))
-        .hover(|s| s.bg(move || theme().accent.opacity(0.6)))
+        .hover(|s| s.bg(move || crate::ui::hover_bg()))
         .style_when(move || ctl.selected.get() == id, |s| {
-            s.bg(move || theme().accent)
+            s.bg(move || crate::ui::row_selected())
         })
         .on_press(move || ctl.selected.set(id))
         .child(
@@ -917,7 +917,7 @@ fn overlays(ctl: Ctl, projects: Rows) -> AnyElement {
                                     .py_2()
                                     .rounded(px(crate::ui::FIELD_RADIUS))
                                     .cursor_pointer()
-                                    .hover(|s| s.bg(move || theme().accent))
+                                    .hover(|s| s.bg(move || crate::ui::hover_bg()))
                                     .on_press({
                                         let ctl = ctl;
                                         let clip = text_.clone();
@@ -1055,7 +1055,7 @@ fn confirm_dialog(
                                 .justify_center()
                                 .rounded(px(crate::ui::FIELD_RADIUS))
                                 .cursor_pointer()
-                                .hover(|s| s.bg(move || theme().accent))
+                                .hover(|s| s.bg(move || crate::ui::hover_bg()))
                                 .disabled(move || busy_x())
                                 .on_press({
                                     let f = on_cancel.clone();
@@ -1105,7 +1105,7 @@ fn confirm_dialog(
                                 .border_color(move || theme().border)
                                 .bg(move || theme().background)
                                 .cursor_pointer()
-                                .hover(|s| s.bg(move || theme().accent))
+                                .hover(|s| s.bg(move || crate::ui::hover_bg()))
                                 .disabled(move || busy_cancel())
                                 .on_press({
                                     let f = on_cancel.clone();
@@ -1195,7 +1195,7 @@ fn form_dialog(ctl: Ctl) -> AnyElement {
                                 .justify_center()
                                 .rounded(px(crate::ui::FIELD_RADIUS))
                                 .cursor_pointer()
-                                .hover(|s| s.bg(move || theme().accent))
+                                .hover(|s| s.bg(move || crate::ui::hover_bg()))
                                 .disabled(move || ctl.form_saving.get())
                                 .on_press(move || ctl.close_form())
                                 .child(
@@ -1279,7 +1279,7 @@ fn form_dialog(ctl: Ctl) -> AnyElement {
                                 .border_color(move || theme().border)
                                 .bg(move || theme().background)
                                 .cursor_pointer()
-                                .hover(|s| s.bg(move || theme().accent))
+                                .hover(|s| s.bg(move || crate::ui::hover_bg()))
                                 .disabled(move || ctl.form_saving.get())
                                 .on_press(move || ctl.close_form())
                                 .child(text("取消").text_size(px(13.0))),
@@ -1292,9 +1292,9 @@ fn form_dialog(ctl: Ctl) -> AnyElement {
                                 .items_center()
                                 .justify_center()
                                 .rounded(px(crate::ui::FIELD_RADIUS))
-                                .bg(move || theme().primary)
+                                .bg(move || crate::ui::accent())
                                 .cursor_pointer()
-                                .hover(|s| s.bg(move || theme().primary.opacity(0.88)))
+                                .hover(|s| s.bg(move || crate::ui::accent().opacity(0.88)))
                                 .disabled(move || ctl.form_saving.get())
                                 .on_press(move || ctl.save_form())
                                 .child(
@@ -1306,7 +1306,7 @@ fn form_dialog(ctl: Ctl) -> AnyElement {
                                         }
                                     })
                                     .text_size(px(13.0))
-                                    .text_color(move || theme().primary_foreground),
+                                    .text_color(move || crate::ui::accent_foreground()),
                                 ),
                         ),
                 ),

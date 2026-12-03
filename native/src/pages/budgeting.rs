@@ -68,7 +68,7 @@ const SEL_BAR: f32 = 3.0;
 
 /// 旧 `--row-selected-bg`（浅色 #cfe3f5 / 深色 #1d3a55）。
 fn row_selected() -> AdaptiveColor {
-    AdaptiveColor::rgb(0xCFE3F5, 0x1D3A55)
+    crate::ui::row_selected()
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1225,7 +1225,7 @@ fn tree_row(row: ReadSignal<Row>, ctl: Ctl) -> AnyElement {
         .border_l(px(SEL_BAR))
         .border_l_color(move || {
             if row.get().selected {
-                theme().primary
+                crate::ui::accent()
             } else {
                 theme().border.opacity(0.0)
             }
@@ -1245,7 +1245,7 @@ fn tree_row(row: ReadSignal<Row>, ctl: Ctl) -> AnyElement {
                 if row.get().selected {
                     row_selected()
                 } else {
-                    theme().accent
+                    crate::ui::hover_bg()
                 }
             })
         })
@@ -1501,7 +1501,7 @@ fn close_button(on_close: impl Fn() + 'static) -> AnyElement {
         .justify_center()
         .rounded(px(crate::ui::FIELD_RADIUS))
         .cursor_pointer()
-        .hover(|s| s.bg(move || theme().accent))
+        .hover(|s| s.bg(move || crate::ui::hover_bg()))
         .on_press(move || on_close())
         .child(
             text("×")
@@ -1587,7 +1587,7 @@ fn check_line(
                     let checked = checked.clone();
                     move || {
                         if checked() {
-                            theme().primary
+                            crate::ui::accent()
                         } else {
                             theme().card
                         }
@@ -1596,7 +1596,7 @@ fn check_line(
                 .child(
                     text(move || if checked() { "✓" } else { "" })
                         .text_size(px(11.0))
-                        .text_color(move || theme().primary_foreground),
+                        .text_color(move || crate::ui::accent_foreground()),
                 )
                 .into_element(),
         )
@@ -1650,7 +1650,7 @@ fn radio_line(
                     let on = on.clone();
                     move || {
                         if on() {
-                            theme().primary
+                            crate::ui::accent()
                         } else {
                             theme().input
                         }
@@ -1667,7 +1667,7 @@ fn radio_line(
                                         .w(px(8.0))
                                         .h(px(8.0))
                                         .rounded(px(999.0))
-                                        .bg(move || theme().primary)
+                                        .bg(move || crate::ui::accent())
                                         .into_element(),
                                 )
                             } else {

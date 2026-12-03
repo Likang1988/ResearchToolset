@@ -193,6 +193,54 @@ pub fn date_input(sig: Signal<String>, placeholder: &'static str, width: f32) ->
     )
 }
 
+
+// ───────────────────────── 强调色 / 状态色（全站唯一 · 旧 CSS 令牌直取） ─────────────────────────
+//
+// ⚠️ 根因备忘：`native/nsh.json` 没有 `theme` 段 → 用 NSH 出厂皮（shadcn **neutral**）：
+// `accent()` = oklch(0.205 0 0) ≈ **近黑**、`theme().accent` ≈ **近白灰**、
+// `theme().input` ≈ 中灰。旧页所有「强调」都是 Fluent 蓝 `--accent:#0078d4`，
+// 所以凡是要表达「选中 / 强调 / 可点」的地方一律用下面的常量，**不要**再写 `accent()`；
+// 要表达「hover 浅灰」的不要再写 `theme().accent`。
+// （日期格 `selected:bg-primary`、下拉行 `focus:bg-accent` 这类 class 里的 token 由
+//  `DATE_POPUP_CLASS` / `ITEM_CLASS` 自己声明，若要跟蓝走需改成显式色，见 NOTES。）
+
+/// 旧 `--accent`（浅 `#0078d4` / 深 `#4cc2ff`）：勾选块、单选点、选中条、排序列、焦点描边。
+pub fn accent() -> AdaptiveColor {
+    adaptive(0x0078_D4, 0x4C_C2FF)
+}
+
+/// 强调底上的字色（旧页蓝底配白字；深色主题下蓝变亮，字改深）。
+pub fn accent_foreground() -> AdaptiveColor {
+    adaptive(0xFF_FF_FF, 0x0A_0A_0A)
+}
+
+/// 行 / 条目 / 按钮 hover 底（旧 `--hover:rgba(0,0,0,.03)` 压在白卡上 ≈ `#f7f7f7`）。
+pub fn hover_bg() -> AdaptiveColor {
+    adaptive(0xF7_F7_F7, 0x2A_2A_2A)
+}
+
+/// 选中行底（旧 `--row-selected-bg`）。**hover 不得覆盖选中**：行皮里选中分支要排在 hover 前/后都用它。
+pub fn row_selected() -> AdaptiveColor {
+    adaptive(0xCF_E3_F5, 0x1D_3A_55)
+}
+
+/// 表头底（旧 `--header-bg`）。
+pub fn head_bg() -> AdaptiveColor {
+    adaptive(0xEE_EEEE, 0x2E_30_33)
+}
+
+/// 表单内信息条底（旧 `.form-info{background:#f0f6ff}`；旧值只有浅色档，深色按 `--selected` 同族近似）。
+pub fn info_bg() -> AdaptiveColor {
+    adaptive(0xF0_F6_FF, 0x1D_3A_50)
+}
+
+/// 禁用态透明度（旧 `button:disabled{opacity:.5}`）。⚠️ `.disabled(f)` 只挡点击不给视觉，必须自己配 `.opacity(DISABLED_OPACITY)`。
+pub const DISABLED_OPACITY: f32 = 0.5;
+/// 按下态透明度（全站按钮皮统一 `.active(|s| s.opacity(PRESS_OPACITY))`）。
+pub const PRESS_OPACITY: f32 = 0.85;
+/// 输入类字号（旧 `--font-size` = 12px，与按钮 `FS_BTN` 同大小；表内单元格字号另说）。
+pub const FS_FIELD: f32 = 12.0;
+
 /// 内容区卡片：card 底、1px 边框、theme 圆角。
 pub fn card() -> View {
     view()
@@ -316,14 +364,14 @@ where
         .opacity(move || if dis() { 0.5_f32 } else { 1.0_f32 })
         .cursor_pointer()
         .bg(move || match kind {
-            Kind::Primary => adaptive(0x0078_D4, 0x4C_C2FF),
+            Kind::Primary => accent(),
             Kind::Danger => adaptive(DANGER_BG, DANGER_BG),
             Kind::Filter => adaptive(0xF5F5F5, 0x1F2123),
             Kind::Normal | Kind::File => theme().card,
         })
         .border(px(1.0))
         .border_color(move || match kind {
-            Kind::Primary => adaptive(0x0078_D4, 0x4C_C2FF),
+            Kind::Primary => accent(),
             Kind::Danger => adaptive(DANGER_BG, DANGER_BG),
             _ => theme().border,
         })
@@ -332,7 +380,7 @@ where
                 Kind::Primary => adaptive(0x005A_9E, 0x4C_C2FF),
                 Kind::Danger => adaptive(DANGER_HOVER, DANGER_HOVER),
                 Kind::File => theme().card,
-                _ => theme().accent,
+                _ => hover_bg(),
             })
         })
         .active(|s| s.opacity(0.85))
@@ -374,7 +422,7 @@ pub fn icon_btn(
         let act = act.clone();
         move || {
             if act() {
-                theme().primary.opacity(0.4)
+                accent().opacity(0.4)
             } else {
                 theme().border
             }
@@ -397,7 +445,7 @@ pub fn icon_btn(
             let dis = dis.clone();
             move || if dis() { 0.5_f32 } else { 1.0_f32 }
         })
-        .hover(|s| s.bg(move || theme().accent))
+        .hover(|s| s.bg(move || hover_bg()))
         .active(|s| s.opacity(0.85))
         .on_press(move || {
             if !dis() {
@@ -411,7 +459,7 @@ pub fn icon_btn(
                     let act = act.clone();
                     move || {
                         if act() {
-                            theme().primary
+                            accent()
                         } else {
                             theme().muted_foreground
                         }

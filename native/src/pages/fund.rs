@@ -672,7 +672,7 @@ fn check_box(checked: impl Fn() -> bool + Clone + 'static, on_toggle: impl Fn(bo
             let checked = checked.clone();
             move || {
                 if checked() {
-                    theme().primary
+                    crate::ui::accent()
                 } else {
                     theme().background
                 }
@@ -686,7 +686,7 @@ fn check_box(checked: impl Fn() -> bool + Clone + 'static, on_toggle: impl Fn(bo
             let checked = checked;
             text(move || if checked() { "✓" } else { "" })
                 .text_size(px(12.0))
-                .text_color(move || theme().primary_foreground)
+                .text_color(move || crate::ui::accent_foreground())
         })
         .into_element()
 }
@@ -706,7 +706,7 @@ fn radio(on: impl Fn() -> bool + Clone + 'static, pick: impl Fn() + 'static) -> 
             let on = on.clone();
             move || {
                 if on() {
-                    theme().primary
+                    crate::ui::accent()
                 } else {
                     theme().input
                 }
@@ -723,7 +723,7 @@ fn radio(on: impl Fn() -> bool + Clone + 'static, pick: impl Fn() + 'static) -> 
                             .w(px(8.0))
                             .h(px(8.0))
                             .rounded(px(999.0))
-                            .bg(move || theme().primary)
+                            .bg(move || crate::ui::accent())
                             .into_element(),
                     )
                 } else {
@@ -860,7 +860,7 @@ fn form_info(shown: impl Fn() -> bool + 'static, msg: &'static str) -> AnyElemen
                     .px_3()
                     .py(px(6.0))
                     .rounded(move || theme().radius)
-                    .bg(move || theme().accent)
+                    .bg(move || crate::ui::info_bg())
                     .child(
                         text(msg)
                             .text_size(px(12.0))
@@ -1115,7 +1115,7 @@ fn close_button(on_close: impl Fn() + 'static) -> AnyElement {
         .justify_center()
         .rounded(px(crate::ui::FIELD_RADIUS))
         .cursor_pointer()
-        .hover(|s| s.bg(move || theme().accent))
+        .hover(|s| s.bg(move || crate::ui::hover_bg()))
         .on_press(move || on_close())
         .child(
             text("×")
@@ -2448,9 +2448,9 @@ fn tree_parent_row(ctl: Ctl, node: NodeVm, is_total: bool, label: String) -> Any
                                 .flex_shrink_0()
                                 .bg(move || {
                                     if ctl.node.get().map(|n| n.id).unwrap_or(-1) == id {
-                                        theme().primary
+                                        crate::ui::accent()
                                     } else {
-                                        theme().primary.opacity(0.0)
+                                        crate::ui::accent().opacity(0.0)
                                     }
                                 }),
                         )
@@ -2478,7 +2478,7 @@ fn tree_parent_row(ctl: Ctl, node: NodeVm, is_total: bool, label: String) -> Any
             .bg(move || {
                 let selected = ctl.node.get().map(|n| n.id).unwrap_or(-1) == id;
                 if selected {
-                    theme().accent
+                    crate::ui::row_selected()
                 } else if is_total {
                     theme().muted
                 } else {
@@ -2488,7 +2488,7 @@ fn tree_parent_row(ctl: Ctl, node: NodeVm, is_total: bool, label: String) -> Any
             .border_t(px(1.0))
             .border_b(px(1.0))
             .border_color(move || theme().border)
-            .hover(|s| s.bg(move || theme().accent))
+            .hover(|s| s.bg(move || crate::ui::hover_bg()))
             .on_press(move || ctl.select_node(id)),
         )
         // 展开的科目子项 = 父行的**兄弟**（旧 tbody 里父 tr 之后的 10 个 tr）：
@@ -2580,7 +2580,7 @@ fn tree_children(ctl: Ctl, node: NodeVm) -> Vec<AnyElement> {
             )
             .tooltip(crate::ui::tip(text("点击查看该科目支出明细")))
             .cursor_pointer()
-            .hover(|s| s.bg(move || theme().accent))
+            .hover(|s| s.bg(move || crate::ui::hover_bg()))
             .on_press(move || {
                 ctl.show_category(node_for_click.clone(), item_for_click.clone())
             })
@@ -3078,7 +3078,7 @@ fn menu_item(ctl: Ctl, label: &'static str, on: impl Fn() + 'static) -> AnyEleme
         .py(px(6.0))
         .rounded(px(crate::ui::FIELD_RADIUS))
         .cursor_pointer()
-        .hover(|s| s.bg(move || theme().accent))
+        .hover(|s| s.bg(move || crate::ui::hover_bg()))
         .on_press(move || {
             ctl.export_menu.set(false);
             ctl.voucher_menu.set(-1);
@@ -3134,7 +3134,7 @@ fn sort_head(ctl: Ctl, key: SortKey, right: bool, last: bool) -> AnyElement {
             .text_size(px(12.0))
             .text_color(move || {
                 if ctl.sort_key.get() == key {
-                    theme().primary
+                    crate::ui::accent()
                 } else {
                     theme().muted_foreground
                 }
@@ -3244,7 +3244,7 @@ fn sub_row(ctl: Ctl, e: ExpenseVm) -> AnyElement {
         X_COLS,
         32.0,
     )
-    .hover(|s| s.bg(move || theme().accent.opacity(0.4)))
+    .hover(|s| s.bg(move || crate::ui::hover_bg()))
     .into_element()
 }
 
@@ -3270,7 +3270,7 @@ fn voucher_btn(ctl: Ctl, id: i64, has_voucher: bool, missing: bool) -> AnyElemen
         .rounded(px(crate::ui::FIELD_RADIUS))
         .tooltip(crate::ui::tip(text(title)))
         .cursor_pointer()
-        .hover(|s| s.bg(move || theme().accent))
+        .hover(|s| s.bg(move || crate::ui::hover_bg()))
         .on_press(move || {
             let open = ctl.voucher_menu.get_untracked() == id;
             ctl.voucher_menu.set(if open { -1 } else { id });
@@ -3282,7 +3282,7 @@ fn voucher_btn(ctl: Ctl, id: i64, has_voucher: bool, missing: bool) -> AnyElemen
                     if missing {
                         theme().destructive
                     } else if has_voucher {
-                        theme().primary
+                        crate::ui::accent()
                     } else {
                         theme().muted_foreground
                     }
@@ -3328,7 +3328,7 @@ fn voucher_item(ctl: Ctl, label: &'static str, e: ExpenseVm, action: &'static st
         .py(px(6.0))
         .rounded(px(crate::ui::FIELD_RADIUS))
         .cursor_pointer()
-        .hover(|s| s.bg(move || theme().accent))
+        .hover(|s| s.bg(move || crate::ui::hover_bg()))
         .on_press(move || {
             ctl.voucher_menu.set(-1);
             ctl.voucher_action(e.clone(), action);
@@ -3989,7 +3989,7 @@ fn budget_dialog(ctl: Ctl) -> AnyElement {
                             })
                             .text_size(px(16.0))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(move || theme().primary),
+                            .text_color(move || crate::ui::accent()),
                         ),
                 ),
         );

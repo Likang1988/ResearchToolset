@@ -560,7 +560,7 @@ fn expand_card(
                 .px(px(16.0))
                 .py(px(12.0))
                 .cursor_pointer()
-                .hover(|s| s.bg(move || theme().accent))
+                .hover(|s| s.bg(move || crate::ui::hover_bg()))
                 .on_press(move || open.update(|v| *v = !*v))
                 .child(
                     text(title)
@@ -752,7 +752,7 @@ fn theme_radio(mode: Appearance, label: &'static str, ctl: Ctl) -> AnyElement {
                 .border(px(1.0))
                 .border_color(move || {
                     if ctl.theme_mode.get() == mode {
-                        theme().primary
+                        crate::ui::accent()
                     } else {
                         theme().input
                     }
@@ -762,7 +762,7 @@ fn theme_radio(mode: Appearance, label: &'static str, ctl: Ctl) -> AnyElement {
                         vec![view()
                             .size(px(8.0))
                             .rounded(px(999.0))
-                            .bg(move || theme().primary)
+                            .bg(move || crate::ui::accent())
                             .into_element()]
                     } else {
                         vec![]
@@ -937,7 +937,7 @@ fn close_x(on: impl Fn() + 'static) -> AnyElement {
         .flex_row()
         .items_center()
         .cursor_pointer()
-        .hover(|s| s.bg(move || theme().accent))
+        .hover(|s| s.bg(move || crate::ui::hover_bg()))
         .on_press(move || on())
         .child(
             text("×")
@@ -1449,7 +1449,7 @@ fn table_rows(ctl: Ctl) -> AnyElement {
                 view()
                     .flex_col()
                     .w_full()
-                    .hover(|s| s.bg(move || theme().accent))
+                    .hover(|s| s.bg(move || crate::ui::hover_bg()))
                     .border_b(px(1.0))
                     .border_color(move || theme().border.opacity(0.5))
                     .child(grid_row(

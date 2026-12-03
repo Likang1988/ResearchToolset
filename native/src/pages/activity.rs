@@ -354,7 +354,7 @@ fn check_box(checked: impl Fn() -> bool + Clone + 'static, on_toggle: impl Fn() 
             let checked = checked;
             text(move || if checked() { "✓" } else { "" })
                 .text_size(px(11.0))
-                .text_color(move || theme().primary_foreground)
+                .text_color(move || crate::ui::accent_foreground())
         })
         .into_element()
 }
@@ -675,7 +675,7 @@ fn close_button(on_close: impl Fn() + 'static) -> AnyElement {
         .items_center()
         .justify_center()
         .cursor_pointer()
-        .hover(|s| s.bg(move || theme().accent))
+        .hover(|s| s.bg(move || crate::ui::hover_bg()))
         .on_press(move || on_close())
         .child(
             text("×")
@@ -1624,7 +1624,7 @@ fn voucher_btn(ctl: Ctl, row: RowVm) -> AnyElement {
             if missing {
                 adaptive(MISS_BORDER, MISS_BORDER)
             } else if has {
-                theme().primary.opacity(0.4)
+                crate::ui::accent().opacity(0.4)
             } else {
                 theme().border
             }
@@ -1635,7 +1635,7 @@ fn voucher_btn(ctl: Ctl, row: RowVm) -> AnyElement {
                 if missing {
                     adaptive(0xFDECEA, 0xFDECEA).opacity(0.5)
                 } else {
-                    theme().accent
+                    crate::ui::hover_bg()
                 }
             })
         })
@@ -1735,7 +1735,7 @@ fn voucher_item(ctl: Ctl, label: &'static str, row: RowVm, action: &'static str)
         .py(px(6.0))
         .rounded(px(crate::ui::FIELD_RADIUS))
         .cursor_pointer()
-        .hover(|s| s.bg(move || theme().accent))
+        .hover(|s| s.bg(move || crate::ui::hover_bg()))
         .on_press(move || {
             ctl.att_menu.set(-1);
             ctl.att_action(row.clone(), action);
@@ -1796,7 +1796,7 @@ fn data_row(ctl: Ctl, tpl: String, r: RowVm) -> AnyElement {
         &tpl,
         32.0,
     )
-    .hover(|s| s.bg(move || theme().accent.opacity(0.4)))
+    .hover(|s| s.bg(move || crate::ui::hover_bg()))
     .into_element()
 }
 
