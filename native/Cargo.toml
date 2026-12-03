@@ -1,6 +1,6 @@
 [package]
 name = "research-toolset-shell"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 publish = false
 description = "科研工具集 ResearchToolset —— Native Shell (NSH) 重构壳：Direct2D 原生渲染，无 WebView"

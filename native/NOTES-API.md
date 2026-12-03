@@ -277,3 +277,11 @@ target 目录有并发锁（别的 agent 同时在跑时输出 `Blocking waiting
 - ② 曾按用户要求把按钮挪到「主页」之上，随后用户又要回到底部 → **现况 = 与旧页同序**（中段 9 项 → 「设置」段 → 折叠按钮）。挪进 `px(6)` 的导航段里能保证内衬一致，但回到旧位置后它又落在段外，`mx(6)` 必须加回来（否则比导航项宽一档）。实测：折叠态 chevron 墨迹 x≈52..61，与图标列中心 57.5 对齐；展开态 chevron 与「设置」图标同一起手 x。
 - ③ 旧 CSS `.nav-item.active::before` 展开态 `left:-6px`（相对 item 盒，配合段内衬 6 → 正好贴侧栏左缘），折叠态 `left:4px`（胶囊内）。NSH 里 absolute 定位同样按 item 盒算 → 展开态竖条确实落在胶囊外面 6px 处（与旧页一致但用户判错）。修法：一律 `left(4px)`，两态同位，实测展开/折叠竖条都在物理 x=30 起（= 客户端 12 + 内衬 6·1.75 + 4·1.75）。
 - 🛠 **量侧栏几何的正确姿势**：窗口 rect 含 DWM 不可见边框，**客户区左缘在物理 x=12**（`raise-win.ps1 -X 0 -Y 0` 之后），别按 0 算；顶栏占 ~56 物理 px，所以「侧栏 y=0」在物理 y≈56。用 PIL 按颜色（选中底 ≈ rgb(228,240,248)、强调条 ≈ #0078D4）扫行取包络，比肉眼量缩放图可靠。
+
+## 实测补充（设置页显示程序版本号 · 2026-12-03 深夜）
+
+- 旧版从来没有显示过版本号（`git grep -i version main -- src` 无 UI 命中，`tauri.conf.json` 里 `"version":"0.1.0"` 只是打包字段），所以这条是新增功能，无逐像素复刻约束，按本页既有 `.help-section` 皮排。
+- **版本唯一真源 = `native/Cargo.toml` 的 `version`**（本轮 0.1.0 → **0.2.0**，与 `nsh.json` 的 `"version":"0.2.0"` 对齐）；代码侧 `settings.rs` 用 `env!("CARGO_PKG_VERSION")` 构建期取值（零运行时开销，发版只改 Cargo.toml 一处）。`cargo build` 首行会回显 `Compiling research-toolset-shell v0.2.0`，可当版本自检。
+- 两处上屏：① 「软件简介」卡片正文**第一条**小节「版本」（展开才见，与旧文案并存）；② 卡片列底部一行 12px 次级字色的常驻页脚 `version_line()`（不展开也看得见）→ 「科研工具集 v0.2.0　·　原生壳（NSH · Direct2D，无 WebView）」。
+- ⚠️ 为此把 `help_section(title, body)` 的签名从 `&'static str` 放宽成 `impl IntoReactive<SharedString> + 'static`，运行时 `format!` 出来的 String 才能进；原有 20+ 处 `&'static str` 调用点全部照旧编译（`From<&str> for SharedString`）。
+- 🛠 滚动验证脚本 `.dsh-tmp\wheel1.ps1 -X -Y -Ticks`（先 `SetCursorPos` 再 `mouse_event(0x0800,…,-120)`；负值向下），设置页正文是页内 scroll 容器，窗口不动也能滚。另：`rt-shot2.ps1 -Out` 传相对路径偶发 `GDI+ 中发生一般性错误`（子进程 CWD 不同），**一律给绝对路径**。

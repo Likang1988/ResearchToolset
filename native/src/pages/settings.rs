@@ -37,6 +37,14 @@ use crate::ui::Kind;
 // 常量（照旧页）
 // ─────────────────────────────────────────────────────────────────────────────
 
+/// 程序版本号：**唯一真源 = `native/Cargo.toml` 的 `version`**（与 `nsh.json` 的 `version`
+/// 保持同值；发版只改 Cargo.toml，`env!` 在构建期取，运行时零开销）。
+const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+/// 「版本」小节与页脚行共用的文案。
+fn version_text() -> String {
+    format!("科研工具集 v{APP_VERSION}　·　原生壳（NSH · Direct2D，无 WebView）")
+}
+
 /// 旧 `LOG_PAGE = 200`：「加载更多」每次再取 200 条。
 const LOG_PAGE: i64 = 200;
 /// 旧 `keepDays` 初值。
@@ -584,7 +592,10 @@ fn card_body(cells: Vec<AnyElement>) -> AnyElement {
 
 /// 小节（旧 `.help-section` / `.help-section-title` / `.help-text`：上 14、
 /// 标题 14/600、正文 13 --text-secondary、行高 1.7、保留换行）。
-fn help_section(title: &'static str, body: &'static str) -> AnyElement {
+fn help_section(
+    title: impl IntoReactive<SharedString> + 'static,
+    body: impl IntoReactive<SharedString> + 'static,
+) -> AnyElement {
     view()
         .flex_col()
         .pt(px(14.0))
@@ -936,6 +947,21 @@ fn close_x(on: impl Fn() + 'static) -> AnyElement {
         .into_element()
 }
 
+/// 页脚版本行：不展开「软件简介」卡片也能看见版本号（12px 次级字色，居中于卡片列宽内）。
+fn version_line() -> AnyElement {
+    view()
+        .flex_row()
+        .justify_center()
+        .w_full()
+        .pt(px(2.0))
+        .child(
+            text(move || version_text())
+                .text_size(px(12.0))
+                .text_color(move || theme().muted_foreground),
+        )
+        .into_element()
+}
+
 /// 底部留白：最后一张卡不贴视口底边。
 fn spacer_footer() -> AnyElement {
     view().h(px(24.0)).into_element()
@@ -1143,6 +1169,7 @@ pub fn Page() -> impl IntoElement {
     // ── 软件简介（文案逐条照旧页）────────────────────────────────────────────
     let intro_card = expand_card("软件简介", open_intro, || {
         card_body(vec![
+            help_section("版本", version_text()),
             help_section("科研工具集 - ResearchToolset", "基于 Rust + Tauri 的跨平台科研工具软件"),
             help_section(
                 "项目简介",
@@ -1231,6 +1258,7 @@ pub fn Page() -> impl IntoElement {
                         .child(intro_card)
                         .child(help_card)
                         .child(logs_card)
+                        .child(version_line())
                         .child(spacer_footer()),
                 ),
         )
