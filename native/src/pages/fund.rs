@@ -979,47 +979,34 @@ fn footer_btns(btns: Vec<AnyElement>) -> Vec<AnyElement> {
 // 注：NSH grid 里 `minmax(96px,1fr)` 会把后面的轨道挤成 0（末列内容消失），故只用 `1fr`。
 // ─────────────────────────────────────────────────────────────────────────────
 
-/// 预算树列模板（旧 `.fund-tree`：首列 146 / 金额三列均分 / 执行率 176 / 操作 100）。
-const TREE_COLS: &str = "146px 1fr 1fr 1fr 176px 100px";
-
-/// grid 行（旧 `<tr>`）。
-fn grid_row(cells: Vec<AnyElement>, template: &'static str, height: f32) -> View {
-    view()
-        .grid()
-        .grid_template_columns(SharedString::from(template))
-        .items_center()
-        .gap_0()
-        .w_full()
-        .h(px(height))
-        .flex_shrink_0()
-        .child(cells)
+/// 预算树 grid 行（旧 `<tr>`）：列模板来自 `ctl.tcols`（批次 D：可拖宽）。
+fn grid_row(ctl: Ctl, cells: Vec<AnyElement>, height: f32) -> View {
+    ctl.tcols.row(cells, height)
 }
 
 /// grid 表头行（旧 thead tr：--header-bg + 1px 下边线）。
-fn grid_head(cells: Vec<AnyElement>, template: &'static str) -> View {
-    crate::ui::head_row(grid_row(cells, template, crate::ui::ROW_MIN_H))
+fn grid_head(ctl: Ctl, cells: Vec<AnyElement>) -> View {
+    crate::ui::head_row(ctl.tcols.row(cells, crate::ui::ROW_MIN_H))
 }
 
 /// grid 表头格（旧 th：12px --text-secondary、默认居中、列间 1px 右分隔线；
 /// `first` = 旧 `th:first-child` 左对齐 + padding-left 12，`last` = 旧 `th:last-child` 去分隔线）。
-fn g_head(
-    label: impl IntoReactive<SharedString> + 'static,
-    first: bool,
-    last: bool,
-) -> AnyElement {
-    // 旧 `thead th`：12px / **500** / pad 8 / 居中 / 列间右竖线；本页此前没写字重
-    let h = if first {
+fn g_head(ctl: Ctl, i: usize, label: impl IntoReactive<SharedString> + 'static) -> AnyElement {
+    // 旧 `thead th`：12px / **500** / pad 8 / 居中 / 列间右竖线；首列左对齐 + padding-left 12
+    let h = if i == 0 {
         crate::ui::Head::left().pad_left(12.0)
     } else {
         crate::ui::Head::default()
     };
-    crate::ui::head_cell(label, if last { h.last() } else { h }).into_element()
+    let h = if i + 1 == ctl.tcols.count() { h.last() } else { h };
+    ctl.tcols.head(i, label, h).into_element()
 }
 
 /// grid 数据格（旧 td：13px、padding 4/8、`right` = 金额列右对齐、`center` = 居中；
 /// `soft` = 旧 `.tree-child td` 次要色）。
 fn g_cell(
-    value: impl IntoReactive<SharedString> + 'static,
+    ctl: Ctl,
+    value: impl IntoReactive<SharedString> + Clone + 'static,
     right: bool,
     center: bool,
     soft: bool,
@@ -1034,12 +1021,14 @@ fn g_cell(
     };
     let t = t.line(false);
     let t = if soft { t.secondary() } else { t };
-    crate::ui::cell(value, t).into_element()
+    ctl.tcols.cell(value, t).into_element()
 }
 
 /// 父行（总预算 / 年度）数值格：旧 `tr.tree-parent td{font-weight:600}`，其余同 `g_cell(.., right=true)`。
-fn g_cell_b(value: impl IntoReactive<SharedString> + 'static) -> AnyElement {
-    crate::ui::cell(value, crate::ui::Td::num().line(false).strong()).into_element()
+fn g_cell_b(ctl: Ctl, value: impl IntoReactive<SharedString> + Clone + 'static) -> AnyElement {
+    ctl.tcols
+        .cell(value, crate::ui::Td::num().line(false).strong())
+        .into_element()
 }
 
 /// grid 容器格（放进度条 / 按钮等非文本内容；`pad` = 与 td 同的 8px 横向内衬）。
@@ -1159,6 +1148,10 @@ struct Ctl {
     voucher_menu: Signal<i64>,
     /// 凭证菜单锚点（旧 `.voucher-menu` 的 left/top，取自 `PressEvent`）。
     voucher_xy: Signal<(f32, f32)>,
+    /// 支出表列宽（批次 D：旧 `colWidths` + `.th-resizer`，让位列出厂宽 180 = 「开支内容」）
+    xcols: crate::ui::Cols,
+    /// 预算树列组（批次 D：首列/执行率/操作可拖宽，金额三列 `1fr` 让位）。
+    tcols: crate::ui::Cols,
     sub_error: Signal<String>,
     confirming_delete: Signal<bool>,
     deleting: Signal<bool>,
@@ -1947,6 +1940,15 @@ pub fn Page() -> impl IntoElement {
         list
     });
 
+    // 旧 ExpenseManagementPage L164–166 出厂列宽（勾选 40 / 类别 100 / 内容 180 / 规格 100 /
+    // 供应商 100 / 金额 110 / 日期 100 / 备注 140 / 凭证 80）；「内容」是 fixed 布局里的让位列
+    let xcols = crate::ui::Cols::new(&[40.0, 100.0, 180.0, 100.0, 100.0, 110.0, 100.0, 140.0, 80.0], 2);
+    // 旧 `.fund-tree` 列宽：首列 146 / 金额三列 `1fr` / 执行率 176 / 操作 100
+    let tcols = crate::ui::Cols::with_fills(
+        &[146.0, 96.0, 96.0, 96.0, 176.0, 100.0],
+        0b0000_1110,
+    );
+
     let ctl = Ctl {
         project,
         node_id,
@@ -1971,6 +1973,8 @@ pub fn Page() -> impl IntoElement {
         export_xy,
         voucher_menu,
         voucher_xy,
+        xcols,
+        tcols,
         sub_error,
         confirming_delete,
         deleting,
@@ -2170,6 +2174,7 @@ fn fund_toolbar(ctl: Ctl) -> AnyElement {
 // ───────────────── fund-split：左预算树表 + 右饼图卡（旧 .fund-split） ─────────
 
 fn fund_split(ctl: Ctl) -> AnyElement {
+    // 批次 D：表头把手的 move/up 挂在页面根（表头重渲染不丢监听）
     view()
         .flex_row()
         .flex_1()
@@ -2193,21 +2198,29 @@ fn fund_split(ctl: Ctl) -> AnyElement {
                 .min_h(px(0.0))
                 .child(pie_card(ctl)),
         )
+        .on_mouse_move({
+            let c = ctl.tcols;
+            move |e: &MouseEvent| c.move_to(e.page_position.x.0)
+        })
+        .on_press_up({
+            let c = ctl.tcols;
+            move |_: &PressEvent| c.end_drag()
+        })
         .into_element()
 }
 
 /// 左：三级折叠预算树（默认折叠；行点击=选中节点；科目子项点击=支出明细弹窗）。
 fn fund_tree(ctl: Ctl) -> AnyElement {
     let head = vec![
-        g_head("预算年度", true, false),
-        g_head("预算额(万元)", false, false),
-        g_head("支出额(万元)", false, false),
-        g_head("结余额(万元)", false, false),
-        g_head("执行率", false, false),
-        g_head("操作", false, true),
+        g_head(ctl, 0, "预算年度"),
+        g_head(ctl, 1, "预算额(万元)"),
+        g_head(ctl, 2, "支出额(万元)"),
+        g_head(ctl, 3, "结余额(万元)"),
+        g_head(ctl, 4, "执行率"),
+        g_head(ctl, 5, "操作"),
     ];
     table_frame(vec![
-        grid_head(head, TREE_COLS).into_element(),
+        grid_head(ctl, head).into_element(),
         scroll()
             .flex_1()
             .min_h(px(0.0))
@@ -2260,6 +2273,7 @@ fn tree_parent_row(ctl: Ctl, node: NodeVm, is_total: bool, label: String) -> Any
         .flex_shrink_0()
         .child(
             grid_row(
+                ctl,
                 vec![
                     // 预算年度：折叠箭头 + 标签（选中行左侧 3px accent 条）
                     view()
@@ -2285,6 +2299,7 @@ fn tree_parent_row(ctl: Ctl, node: NodeVm, is_total: bool, label: String) -> Any
                         .child(toggle_arrow(ctl, id))
                         .child(
                             text(label.clone())
+                                .tooltip(crate::ui::tip(text(label.clone())))
                                 .text_size(px(crate::ui::FS_CELL))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .flex_1()
@@ -2293,13 +2308,12 @@ fn tree_parent_row(ctl: Ctl, node: NodeVm, is_total: bool, label: String) -> Any
                                 .text_color(move || theme().foreground),
                         )
                         .into_element(),
-                    g_cell_b(fmt(node.total)),
-                    g_cell_b(fmt(node.spent)),
-                    g_cell_b(fmt(balance)),
+                    g_cell_b(ctl, fmt(node.total)),
+                    g_cell_b(ctl, fmt(node.spent)),
+                    g_cell_b(ctl, fmt(balance)),
                     g_box(progress_cell(node.total, node.spent), true),
                     ops_cell(ctl, id, year),
                 ],
-                TREE_COLS,
                 32.0,
             )
             .cursor_pointer()
@@ -2386,6 +2400,7 @@ fn tree_children(ctl: Ctl, node: NodeVm) -> Vec<AnyElement> {
             let node_for_click = node.clone();
             let balance = item.amount - item.spent;
             grid_row(
+                ctl,
                 vec![
                     view()
                         .flex_row()
@@ -2396,19 +2411,19 @@ fn tree_children(ctl: Ctl, node: NodeVm) -> Vec<AnyElement> {
                         .pr(px(8.0))
                         .child(
                             text(item.category.clone())
+                                .tooltip(crate::ui::tip(text(item.category.clone())))
                                 .text_size(px(crate::ui::FS_CELL))
                                 .truncate()
                                 // 旧 `tr.tree-child td{color:var(--text-secondary)}`
                                 .text_color(move || crate::ui::ink_secondary()),
                         )
                         .into_element(),
-                    g_cell(fmt(item.amount), true, false, true),
-                    g_cell(fmt(item.spent), true, false, true),
-                    g_cell(fmt(balance), true, false, true),
+                    g_cell(ctl, fmt(item.amount), true, false, true),
+                    g_cell(ctl, fmt(item.spent), true, false, true),
+                    g_cell(ctl, fmt(balance), true, false, true),
                     g_box(progress_cell(item.amount, item.spent), true),
                     view().into_element(),
                 ],
-                TREE_COLS,
                 32.0,
             )
             .tooltip(crate::ui::tip(text("点击查看该科目支出明细")))
@@ -2729,6 +2744,16 @@ fn expense_mgmt(ctl: Ctl, project: ProjectVm, _budget_id: i64, year: i64) -> Any
         }))
         .child(sub_filter(ctl))
         .child(dynamic(move || sub_body(ctl)))
+        // 旧页把 pointermove/pointerup 绑在把手元素上（setPointerCapture）；本壳的表头会随列宽
+        // 重渲染，链子挂这里 = 等价 document 级 mousemove/mouseup（移出表格也能继续拖）
+        .on_mouse_move({
+            let c = ctl.xcols;
+            move |e: &MouseEvent| c.move_to(e.page_position.x.0)
+        })
+        .on_press_up({
+            let c = ctl.xcols;
+            move |_: &PressEvent| c.end_drag()
+        })
         .into_element()
 }
 
@@ -2791,17 +2816,7 @@ fn sub_filter(ctl: Ctl) -> AnyElement {
         v.extend(CATS.iter().map(|c| SelectItem::new(c.label(), c.label())));
         v
     };
-    view()
-        .flex_row()
-        .items_center()
-        .flex_wrap()
-        .gap(px(6.0))
-        .px_3()
-        .py_2()
-        .flex_shrink_0()
-        .rounded(move || theme().radius)
-        .border(px(1.0))
-        .border_color(move || theme().border)
+    crate::ui::filter_bar()
         .child(sub_label("费用类别:"))
         .child(
             select().popup_class(crate::ui::POPUP_CLASS)
@@ -2941,100 +2956,93 @@ fn sub_body(ctl: Ctl) -> Vec<AnyElement> {
     vec![sub_table(ctl).into_element(), sub_stats(ctl).into_element()]
 }
 
-/// 支出表列模板（旧 colWidths：勾选 40 / 类别 100 / 内容 1fr / 规格 100 / 供应商 100 /
-/// 金额 110 / 日期 100 / 备注 140 / 凭证 80）。
-const X_COLS: &str = "40px 100px 1fr 100px 100px 110px 100px 140px 80px";
-
-/// 可排序 grid 表头格（旧 `th.sortable`：点击切换排序；当前列着色 + ▲▼）。
-fn sort_head(ctl: Ctl, key: SortKey, right: bool, last: bool) -> AnyElement {
-    view()
-        .flex_row()
-        .items_center()
-        .px_2()
-        .min_w(px(0.0))
-        .overflow_hidden()
-        .when(right, |v| v.justify_end())
-        .when(!right, |v| v.justify_center())
-        .border_r(px(1.0))
-        .border_color(move || theme().border)
-        .when(last, |v| v.border_r(px(0.0)))
-        .cursor_pointer()
-        .tooltip(crate::ui::tip(text("点击排序")))
-        .on_press(move || ctl.toggle_sort(key))
-        .child(
-            text(move || {
-                let mark = if ctl.sort_key.get() == key {
-                    if ctl.sort_asc.get() {
-                        " ▲"
-                    } else {
-                        " ▼"
-                    }
+/// 可排序表头格（旧 `th.sortable`：点击切换排序、当前列 ▲▼；批次 D 起右侧带 `.th-resizer` 把手，
+/// 拖过一下就把随后的点击吞掉 = 旧把手 `onClick` 的 stopPropagation）。
+/// 旧 `<th>` 没有任何对齐声明 → 九列**全部居中**（此前「报账金额」表头右贴是抄歪了，本轮一并回正）。
+fn sort_head(ctl: Ctl, i: usize, key: SortKey) -> AnyElement {
+    let cols = ctl.xcols;
+    ctl.xcols.head_box(
+        i,
+        text(move || {
+            let mark = if ctl.sort_key.get() == key {
+                if ctl.sort_asc.get() {
+                    " ▲"
                 } else {
-                    ""
-                };
-                format!("{}{}", key.label(), mark)
-            })
-            .truncate()
-            .text_size(px(12.0))
-            .text_color(move || {
-                if ctl.sort_key.get() == key {
-                    crate::ui::accent()
-                } else {
-                    theme().muted_foreground
+                    " ▼"
                 }
+            } else {
+                ""
+            };
+            format!("{}{}", key.label(), mark)
+        })
+        .truncate()
+        .text_size(px(crate::ui::FS_CELL))
+        .text_color(move || {
+            if ctl.sort_key.get() == key {
+                crate::ui::accent()
+            } else {
+                crate::ui::ink_secondary()
+            }
+        })
+        .into_element(),
+        crate::ui::Head::default()
+            .tooltip("点击排序")
+            .sortable(move || {
+                if cols.swallow() {
+                    return;
+                }
+                ctl.toggle_sort(key)
             }),
-        )
-        .into_element()
+    )
+    .into_element()
 }
 
 /// 旧 .expense-table：勾选 / 类别 / 内容 / 规格 / 供应商 / 金额 / 日期 / 备注 / 凭证。
 fn sub_table(ctl: Ctl) -> AnyElement {
+    // 旧 `<thead>`：全选框格 + 七枚 `.sortable` + 「凭证附件」，每格右侧一支 resizeHandle(i)
     let head = vec![
-        view()
-            .flex_row()
-            .items_center()
-            .justify_center()
-            .min_w(px(0.0))
-            .child(check_box(
-                {
-                    let ctl = ctl;
-                    move || {
-                        let rows = ctl.filtered.get();
-                        let picked = ctl.picked.get();
-                        !rows.is_empty() && rows.iter().all(|r| picked.contains(&r.id))
-                    }
-                },
-                move |_| ctl.toggle_select_all(),
-            ))
+        ctl.xcols.head_box(
+            0,
+            view()
+                .flex_row()
+                .items_center()
+                .w_full()
+                .child(check_box(
+                    {
+                        let ctl = ctl;
+                        move || {
+                            let rows = ctl.filtered.get();
+                            let picked = ctl.picked.get();
+                            !rows.is_empty() && rows.iter().all(|r| picked.contains(&r.id))
+                        }
+                    },
+                    move |_| ctl.toggle_select_all(),
+                ))
+                .into_element(),
+            crate::ui::Head::default(),
+        )
+        .into_element(),
+        sort_head(ctl, 1, SortKey::Category),
+        sort_head(ctl, 2, SortKey::Content),
+        sort_head(ctl, 3, SortKey::Specification),
+        sort_head(ctl, 4, SortKey::Supplier),
+        sort_head(ctl, 5, SortKey::Amount),
+        sort_head(ctl, 6, SortKey::Date),
+        sort_head(ctl, 7, SortKey::Remarks),
+        ctl.xcols
+            .head(8, "凭证附件", crate::ui::Head::default().last())
             .into_element(),
-        sort_head(ctl, SortKey::Category, false, false),
-        sort_head(ctl, SortKey::Content, false, false),
-        sort_head(ctl, SortKey::Specification, false, false),
-        sort_head(ctl, SortKey::Supplier, false, false),
-        sort_head(ctl, SortKey::Amount, true, false),
-        sort_head(ctl, SortKey::Date, false, false),
-        sort_head(ctl, SortKey::Remarks, false, false),
-        g_head("凭证附件", false, true),
     ];
     table_frame(vec![
-        grid_head(head, X_COLS).into_element(),
+        crate::ui::head_row(ctl.xcols.row(head, crate::ui::ROW_MIN_H)).into_element(),
         scroll()
             .flex_1()
             .min_h(px(0.0))
             .child(dynamic(move || {
                 let rows = ctl.filtered.get();
                 if rows.is_empty() {
-                    return vec![view()
-                        .w_full()
-                        .items_center()
-                        .justify_center()
-                        .py(px(24.0))
-                        .child(
-                            text("暂无支出记录")
-                                .text_size(px(13.0))
-                                .text_color(move || theme().muted_foreground),
-                        )
-                        .into_element()];
+                    // 旧 `<td colSpan=9 class=hint style="textAlign:center;padding:24">`
+                    return vec![crate::ui::empty_row("暂无支出记录").into_element()];
                 }
                 rows.into_iter().map(|e| sub_row(ctl, e)).collect()
             }))
@@ -3048,40 +3056,59 @@ fn sub_row(ctl: Ctl, e: ExpenseVm) -> AnyElement {
     let id = e.id;
     let has_voucher = e.voucher.is_some();
     let missing = e.missing;
-    grid_row(
+    // 旧 `<tbody><tr>`：勾选格左贴（td 默认）+ 六枚带 title 的文本格 + 金额 `td.num` +
+    // 日期居中 + 凭证格；行 hover = --hover
+    let x = ctl.xcols;
+    x.row(
         vec![
-            view()
-                .flex_row()
-                .items_center()
-                .justify_center()
-                .min_w(px(0.0))
-                .child(check_box(
-                    move || ctl.picked.get().iter().any(|x| *x == id),
-                    move |_| ctl.toggle_select(id),
-                ))
-                .into_element(),
-            g_cell(e.category.clone(), false, false, false),
-            g_cell(e.content.clone(), false, false, false),
-            g_cell(
+            x.cell_box(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .child(check_box(
+                        move || ctl.picked.get().iter().any(|p| *p == id),
+                        move |_| ctl.toggle_select(id),
+                    ))
+                    .into_element(),
+                crate::ui::Td::left(),
+            )
+            .into_element(),
+            x.cell(e.category.clone(), crate::ui::Td::left()).into_element(),
+            x.cell(e.content.clone(), crate::ui::Td::left()).into_element(),
+            x.cell(
                 e.specification.clone().unwrap_or_default(),
-                false,
-                false,
-                false,
-            ),
-            g_cell(e.supplier.clone().unwrap_or_default(), false, false, false),
-            g_cell(fmt(e.amount.unwrap_or(0.0)), true, false, false),
-            g_cell(e.date.clone().unwrap_or_default(), false, true, false),
-            g_cell(e.remarks.clone().unwrap_or_default(), false, false, false),
-            view()
-                .flex_row()
-                .items_center()
-                .justify_center()
-                .min_w(px(0.0))
-                .child(voucher_btn(ctl, id, has_voucher, missing))
+                crate::ui::Td::left(),
+            )
+            .into_element(),
+            x.cell(
+                e.supplier.clone().unwrap_or_default(),
+                crate::ui::Td::left(),
+            )
+            .into_element(),
+            x.cell(fmt(e.amount.unwrap_or(0.0)), crate::ui::Td::num())
                 .into_element(),
+            x.cell(
+                e.date.clone().unwrap_or_default(),
+                crate::ui::Td::center(),
+            )
+            .into_element(),
+            x.cell(
+                e.remarks.clone().unwrap_or_default(),
+                crate::ui::Td::left(),
+            )
+            .into_element(),
+            x.cell_box(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .justify_center()
+                    .child(voucher_btn(ctl, id, has_voucher, missing))
+                    .into_element(),
+                crate::ui::Td::center(),
+            )
+            .into_element(),
         ],
-        X_COLS,
-        32.0,
+        crate::ui::ROW_MIN_H,
     )
     .hover(|s| s.bg(move || crate::ui::hover_bg()))
     .into_element()

@@ -72,6 +72,15 @@ const COLS: [(&str, bool); 8] = [
     ("负责人", false),
 ];
 
+/// 清单表出厂列宽（批次 D：全站统一 = 旧「支出管理表」形态；**0 号列 = 旧 `<th style={{width:40px}}>` 的
+/// 选择列**，与 `COLS` 的下标差 1）。初值取本页此前渲染出来的实际宽：财务编号 130 / 项目名称 220（让位，
+/// 只当下限）/ 项目编号 130 / 项目类别 130 / 开始·结束日期 108 / 总经费 116 / 负责人 130。
+/// 旧 `<table className="data-table">` 除选择列外**没有任何列宽声明**（浏览器 auto 布局），
+/// 统一形态下按规则「只留一条让位列 = 项目名称」，其余原弹性列转可拖定宽。
+const PRJ_COLS: [f32; 9] = [40.0, 130.0, 220.0, 130.0, 130.0, 108.0, 108.0, 116.0, 130.0];
+/// 让位列下标（1 号 = 项目名称）。
+const PRJ_FILL: usize = 1;
+
 // ───────────────────────────── 工具函数 ─────────────────────────────
 
 fn today_str() -> String {
@@ -131,6 +140,8 @@ struct Ctl {
     end: Signal<String>,
     selected: Signal<i64>, // 0 = 未选（旧单选 radio 语义）
     menu: Signal<Option<(f32, f32, String)>>, // 右键菜单（x, y, 单元格文本）
+    // 表格列宽（批次 D：可拖，`Cols` 信号组；0 号 = 选择列）
+    pcols: crate::ui::Cols,
     overwrite: Signal<Option<String>>,        // 待覆盖确认的文件路径
     del_target: Signal<Option<RowVm>>,        // 删除确认目标
     importing: Signal<bool>,
@@ -429,6 +440,7 @@ pub fn Page() -> impl IntoElement {
         end: signal(String::new()),
         selected: signal(0_i64),
         menu: signal(None),
+        pcols: crate::ui::Cols::new(&PRJ_COLS, PRJ_FILL),
         overwrite: signal(None),
         del_target: signal(None::<RowVm>),
         importing: signal(false),
@@ -508,6 +520,15 @@ pub fn Page() -> impl IntoElement {
                 table_card(ctl, filtered(ctl, projects))
             }
         }))
+        // 列宽拖动：`on_mouse_move` / `on_press_up` 必须挂**页面根**（挂子树会因重渲染丢链）
+        .on_mouse_move({
+            let c = ctl.pcols;
+            move |e: &MouseEvent| c.move_to(e.page_position.x.0)
+        })
+        .on_press_up({
+            let c = ctl.pcols;
+            move |_: &PressEvent| c.end_drag()
+        })
         .child(overlays(ctl, projects))
 }
 
@@ -706,48 +727,36 @@ fn placeholder_card(msg: &'static str) -> AnyElement {
         .into_element()
 }
 
-/// 列宽：0=固定（日期/金额），>0=弹性权重。
-fn col_flex(col: usize) -> (f32, bool) {
-    match col {
-        0 => (1.2, false),
-        1 => (3.0, false),
-        2 => (2.0, false),
-        3 => (2.0, false),
-        4 | 5 => (0.0, false),
-        6 => (0.0, true),
-        _ => (1.2, false),
-    }
-}
-
-fn head_cell(label: &'static str, right: bool, last: bool) -> AnyElement {
-    // 皮 = `ui::head_cell`（旧 `thead th`：pad 8 + 列间右竖线 + 500 + `--text-secondary`）；
-    // 本页此前**没有内衬也没有竖线**（旧版每列之间有 1px 线）
-    let place = if right {
-        crate::ui::Place::Right
+/// 表头格（皮 = `ui::head_cell`：12px / **500** / pad 8 / 列间右竖线；旧 `<th>` 带
+/// `textAlign`：除「总经费」右贴外全部**居中**）。批次 D：宽走列宽信号 + 右缘挂 `.th-resizer` 把手。
+fn head_cell(ctl: Ctl, i: usize, label: &'static str, right: bool) -> View {
+    let x = ctl.pcols;
+    let h = if right {
+        crate::ui::Head::at(crate::ui::Place::Right)
     } else {
-        crate::ui::Place::Center
+        crate::ui::Head::default()
     };
-    let h = crate::ui::Head::at(place);
-    crate::ui::head_cell(label, if last { h.last() } else { h }).into_element()
+    let h = if i + 1 == x.count() { h.last() } else { h };
+    x.flexed(i, x.head(i, label, h))
 }
 
 fn table_card(ctl: Ctl, rows: Vec<RowVm>) -> AnyElement {
+    // 选择列表头 = 旧 `<th style={{width:40px}}>`（空格，但有右分隔线）；批次 D 起也给把手
     let head = crate::ui::head_row(
         view()
             .flex_row()
             .items_center()
             .min_h(px(crate::ui::ROW_MIN_H))
-            .child(view().w(px(40.0)))
-            .child(COLS.iter().enumerate().map(|(i, (label, right))| {
-                let (w, _) = col_flex(i);
-                let cell = if w > 0.0 {
-                    view().flex_grow(w).flex_shrink(1.0).basis(px(0.0)).min_w(px(88.0))
-                } else {
-                    view().w(px(if *right { 116.0 } else { 108.0 })).flex_shrink(0.0)
-                };
-                cell.child(head_cell(label, *right, i + 1 == COLS.len()))
-                    .into_element()
-            })),
+            .child(ctl.pcols.flexed(
+                0,
+                ctl.pcols.head_box(0, view().into_element(), crate::ui::Head::default()),
+            ))
+            .child(
+                COLS
+                    .iter()
+                    .enumerate()
+                    .map(|(i, (label, right))| head_cell(ctl, i + 1, label, *right).into_element()),
+            ),
     );
 
     let body = if rows.is_empty() {
@@ -780,47 +789,56 @@ fn row_node(ctl: Ctl, row: ReadSignal<RowVm>) -> AnyElement {
         .active(|s| s.opacity(crate::ui::PRESS_OPACITY))
         .on_press(move || ctl.selected.set(id))
         .child(
-            view()
-                .w(px(40.0))
-                .flex_row()
-                .items_center()
-                .justify_center()
-                .child(radio(ctl, id)),
+            // 选择列：旧 `<td onClick=stopPropagation><input type=radio>`（td 默认左对齐 + pad 4/8）
+            ctl.pcols
+                .flexed(
+                    0,
+                    ctl.pcols.cell_box(
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .child(radio(ctl, id))
+                            .into_element(),
+                        crate::ui::Td::left().line(false),
+                    ),
+                )
+                .into_element(),
         )
         .child(COLS.iter().enumerate().map(|(i, (_, right))| {
-            let (w, _) = col_flex(i);
-            let cell = if w > 0.0 {
-                view().flex_grow(w).flex_shrink(1.0).basis(px(0.0)).min_w(px(88.0))
+            // 皮 = 全站唯一 td（12px / pad 4·8 / min_h 32 / 省略号 + tooltip）；
+            // 对齐按旧 `<td style={{textAlign}}`：总经费右贴 + `tabular-nums`，其余居中。
+            // 分隔线画在行上 → 格子 `.line(false)`。**右键复制菜单照旧挂在格子上**。
+            let x = ctl.pcols;
+            let t = if *right {
+                crate::ui::Td::at(crate::ui::Place::Right)
             } else {
-                view().w(px(if *right { 116.0 } else { 108.0 })).flex_shrink(0.0)
+                crate::ui::Td::center()
             };
             let rr = row;
-            cell.px_2().child(
-                text(move || {
-                    let r = rr.get();
-                    if i == 6 {
+            let col = i + 1;
+            x.flexed(
+                col,
+                x.cell(
+                    move || {
+                        let r = rr.get();
+                        if i == 6 {
+                            r.budget_text()
+                        } else {
+                            r.cell(i)
+                        }
+                    },
+                    t.line(false),
+                )
+                .on_context_menu(move |e: &ContextMenuEvent| {
+                    let r = row.get_untracked();
+                    let text_ = if i == 6 {
                         r.budget_text()
                     } else {
                         r.cell(i)
-                    }
-                })
-                .text_size(px(crate::ui::FS_CELL))
-                .text_color(move || theme().foreground)
-                .text_right()
-                .tabular_nums()
-                .when(!*right, |t| t.text_center()),
+                    };
+                    ctl.menu.set(Some((e.page_position.x.0, e.page_position.y.0, text_)));
+                }),
             )
-            .justify_center()
-            .when(*right, |v| v.justify_end())
-            .on_context_menu(move |e: &ContextMenuEvent| {
-                let r = row.get_untracked();
-                let text_ = if i == 6 {
-                    r.budget_text()
-                } else {
-                    r.cell(i)
-                };
-                ctl.menu.set(Some((e.page_position.x.0, e.page_position.y.0, text_)));
-            })
             .into_element()
         }))
         .into_element()

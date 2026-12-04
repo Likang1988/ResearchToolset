@@ -13,8 +13,8 @@
 //! 4. 加载中 → placeholder 卡「正在加载成果数据…」；否则 10 列表格（`.table-frame`）。
 //! 5. **弹窗**：批量删除确认（400）/ 附件删除确认（400）/ 成果表单（560，无附件字段）。
 //!
-//! 表格皮：旧页是 `<table>`，这里用 **CSS grid 行 + px 轨道**复刻（表头与数据行共用同一
-//! template 字符串；弹性列 = `on_layout` 实测宽按 min-width 权重现算，不用 1fr/minmax）。
+//! 表格皮：旧页是 `<table>`，这里用 **CSS grid 行 + `ui::Cols` 可拖宽列**复刻（批次 D 与
+//! 支出管理表统一：非让位列右缘 6px 把手、让位列 `1fr`、单元格省略号 + tooltip）。
 //! `select().popup_class(crate::ui::POPUP_CLASS)` 一律自绘触发器；定高按钮 `.flex_row().items_center().justify_center()`；
 //! tooltip 一律 `nsh_base::crate::ui::tip(text(..))`。
 //!
@@ -60,40 +60,12 @@ const MISSING_HINT: &str = "该成果附件文件已被删除（可能为程序�
 /// 批量删除确认正文模板（旧 `<p>` 逐字，条数内插）。
 const DELETE_BODY: &str = "确定要删除选中的 {n} 条成果记录吗？相关附件也将被删除（如果存在）。此操作不可恢复。";
 
-// 列宽：抄旧 `<th style={{width|minWidth}}>`。
-const C_CHECK: f32 = 40.0;
-const C_TYPE: f32 = 70.0;
-const C_STATUS: f32 = 100.0;
-const C_SUBMIT: f32 = 110.0;
-const C_PUBLISH: f32 = 110.0;
-const C_ATTACH: f32 = 90.0;
-/// 四个弹性列（成果名称 / 作者·完成人 / 期刊·授权单位 / 描述）的自然最小宽。
-const FLEX_MINS: [f32; 4] = [180.0, 140.0, 130.0, 140.0];
-/// 固定轨道之和。
-const FIXED_W: f32 = C_CHECK + C_TYPE + C_STATUS + C_SUBMIT + C_PUBLISH + C_ATTACH;
-/// 弹性列最小宽之和。
-const FLEX_SUM: f32 = 590.0;
-/// 表格自然最小总宽（窗口更窄时右侧裁剪，见差异 9.1）。
-const NATURAL_W: f32 = FIXED_W + FLEX_SUM;
-
-/// grid 列模板：定宽照抄旧 `<th width>`，剩余宽度按各弹性列 min-width 权重分配。
-/// **表头行与每个数据行共用本串**（逐列对齐）；只写 px 轨道，不用 `1fr`/`minmax()`。
-fn cols_tpl(width: f32) -> String {
-    let avail = if width < NATURAL_W {
-        FLEX_SUM
-    } else {
-        width - FIXED_W
-    };
-    let extra = (avail - FLEX_SUM).max(0.0);
-    let col = |i: usize| FLEX_MINS[i] + extra * (FLEX_MINS[i] / FLEX_SUM);
-    format!(
-        "{C_CHECK}px {:.1}px {C_TYPE}px {C_STATUS}px {:.1}px {C_SUBMIT}px {C_PUBLISH}px {:.1}px {:.1}px {C_ATTACH}px",
-        col(0),
-        col(1),
-        col(2),
-        col(3)
-    )
-}
+// 列宽：抄旧 `<th style={{width|minWidth}}>`（`ui::Cols` 初值，可拖宽，不落库）。
+// 旧页四条弹性列（成果名称 min-width:180 / 作者 140 / 期刊 130 / 描述无宽）统一后只留
+// 「成果名称」当让位列，其余三条按各自自然最小宽定宽（描述取同族最小档 140）。
+const OC_COLS: [f32; 10] = [40.0, 180.0, 70.0, 100.0, 140.0, 110.0, 110.0, 130.0, 140.0, 90.0];
+/// 让位列 = 成果名称（本页主文本列）。
+const OC_FILL: usize = 1;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 小工具（日期 / 文案 / 文件）
@@ -562,54 +534,56 @@ fn check_box(
 
 // ─────────────────── 表格皮（旧 `.table-frame` + `.data-table`） ───────────────────
 
-/// grid 行（旧 `<tr>`；`tpl` = 表头/数据行共用的列模板串）。
-fn grid_row(cells: Vec<AnyElement>, tpl: &str, height: f32) -> View {
-    view()
-        .grid()
-        .grid_template_columns(SharedString::from(tpl.to_string()))
-        .items_center()
-        .gap_0()
-        .w_full()
-        // 旧 `tbody td{height:32px}` 在表格里是**下限**语义 → min_h（死高会把两行中文截掉）
-        .min_h(px(height))
-        .flex_shrink_0()
-        .child(cells)
+/// grid 行（旧 `<tr>`；列模板 = `ctl.ocols.tpl()`，表头与数据行共用）。
+fn grid_row(ctl: Ctl, cells: Vec<AnyElement>, height: f32) -> View {
+    // 旧 `tbody td{height:32px}` 在表格里是**下限**语义 → min_h（死高会把两行中文截掉）
+    ctl.ocols.row(cells, height)
 }
 
 /// grid 表头行（旧 thead tr）。底色 = `ui::head_bg()`（旧 `--header-bg` #EEE/#2E3033）；
 /// 此前用 `theme().muted`（NSH neutral #F7F7F7）偏浅一档。
-fn grid_head(cells: Vec<AnyElement>, tpl: &str) -> View {
-    crate::ui::head_row(grid_row(cells, tpl, crate::ui::ROW_MIN_H))
+fn grid_head(ctl: Ctl, cells: Vec<AnyElement>) -> View {
+    crate::ui::head_row(ctl.ocols.row(cells, crate::ui::ROW_MIN_H))
 }
 
-/// grid 表头格（旧 th：12px / --text-secondary / 居中 / 列间 1px 右分隔线；
-/// `last` = 旧 `th:last-child { border-right: none }`）。
-fn g_head(label: impl IntoReactive<SharedString> + 'static, last: bool) -> AnyElement {
+/// grid 表头格（旧 th：12px / --text-secondary / 居中 / 列间 1px 右分隔线；末列去分隔线；
+/// 非让位列右缘 6px 拖宽把手）。
+fn g_head(ctl: Ctl, i: usize, label: impl IntoReactive<SharedString> + 'static) -> AnyElement {
+    let x = ctl.ocols;
     let h = crate::ui::Head::default();
-    crate::ui::head_cell(label, if last { h.last() } else { h }).into_element()
+    let h = if i + 1 == x.count() { h.last() } else { h };
+    x.head(i, label, h).into_element()
 }
 
-/// 表头/数据行里的勾选框格（居中，带列分隔线）。
-fn g_head_box(inner: AnyElement, last: bool) -> AnyElement {
+/// 表头格（放全选框；皮肤同 `g_head`）。
+fn g_head_box(ctl: Ctl, i: usize, inner: AnyElement) -> AnyElement {
+    let x = ctl.ocols;
     let h = crate::ui::Head::default();
-    crate::ui::head_box(inner, if last { h.last() } else { h }).into_element()
+    let h = if i + 1 == x.count() { h.last() } else { h };
+    x.head_box(i, inner, h).into_element()
 }
 
-/// grid 数据格（旧 td：12px、padding 4/8、默认左对齐、溢出省略）。
-fn g_cell(value: impl IntoReactive<SharedString> + 'static) -> AnyElement {
+/// grid 数据格（旧 td：12px、padding 4/8、默认左对齐、溢出省略；`Cols::cell` 顺带给 tooltip
+/// = 旧版没有的增强，与支出管理表统一）。
+fn g_cell(
+    ctl: Ctl,
+    value: impl IntoReactive<SharedString> + Clone + 'static,
+) -> AnyElement {
     // 行分隔线画在 grid 行上（旧是逐 td 画，等价）→ 格子自己不再画
-    crate::ui::cell(value, crate::ui::Td::left().line(false)).into_element()
+    ctl.ocols
+        .cell(value, crate::ui::Td::left().line(false))
+        .into_element()
 }
 
 /// grid 容器格（放勾选框 / 附件按钮等非文本内容；`center` = 旧 `.voucher-cell` 居中，
 /// `relative` = 旧 `.voucher-cell{position:relative}` 给弹出菜单当定位父）。
-fn g_box(content: AnyElement, center: bool, relative: bool) -> AnyElement {
+fn g_box(ctl: Ctl, content: AnyElement, center: bool, relative: bool) -> AnyElement {
     let t = if center {
         crate::ui::Td::center()
     } else {
         crate::ui::Td::left()
     };
-    let v = crate::ui::cell_box(content, t.line(false));
+    let v = ctl.ocols.cell_box(content, t.line(false));
     v.when(relative, |v| v.relative()).into_element()
 }
 
@@ -693,9 +667,8 @@ struct Ctl {
     /// 附件菜单锚点（旧 `.voucher-menu` 的 left/top，来自按钮的 `PressEvent`）。
     menu_xy: Signal<(f32, f32)>,
     dlg: Signal<Option<Dlg>>,
-    /// `on_layout` 实测的表格宽（px 轨道现算）。
-    table_w: Signal<f32>,
-    tpl: Memo<SharedString>,
+    /// 可拖宽列（批次 D：与支出管理表统一）。
+    ocols: crate::ui::Cols,
     cur_project: Memo<Option<ProjectVm>>,
     filtered: Memo<Vec<OutcomeVm>>,
 }
@@ -1420,9 +1393,10 @@ fn filter_bar(ctl: Ctl) -> AnyElement {
 
 /// 旧 thead tr（成果表无排序交互）。
 fn table_head(ctl: Ctl) -> AnyElement {
-    let tpl = ctl.tpl.get();
     let head = vec![
         g_head_box(
+            ctl,
+            0,
             check_box(
                 {
                     let filtered = ctl.filtered;
@@ -1434,30 +1408,30 @@ fn table_head(ctl: Ctl) -> AnyElement {
                 },
                 move || ctl.toggle_select_all(),
             ),
-            false,
         ),
-        g_head("成果名称", false),
-        g_head("类型", false),
-        g_head("状态", false),
-        g_head("作者/完成人", false),
-        g_head("投稿/申请日期", false),
-        g_head("发表/授权日期", false),
-        g_head("期刊/授权单位", false),
-        g_head("描述", false),
-        g_head("成果附件", true),
+        g_head(ctl, 1, "成果名称"),
+        g_head(ctl, 2, "类型"),
+        g_head(ctl, 3, "状态"),
+        g_head(ctl, 4, "作者/完成人"),
+        g_head(ctl, 5, "投稿/申请日期"),
+        g_head(ctl, 6, "发表/授权日期"),
+        g_head(ctl, 7, "期刊/授权单位"),
+        g_head(ctl, 8, "描述"),
+        g_head(ctl, 9, "成果附件"),
     ];
-    grid_head(head, tpl.as_str()).into_element()
+    grid_head(ctl, head).into_element()
 }
 
 /// 一支成果行（grid 行；附件列带行内按钮 + 弹出菜单；旧 `tr:last-child td` 去下边线）。
 fn outcome_row(ctl: Ctl, o: OutcomeVm, last: bool) -> AnyElement {
     let id = o.id;
-    let tpl = ctl.tpl.get();
     let has = o.attachment.is_some();
     let missing = o.missing;
     grid_row(
+        ctl,
         vec![
             g_box(
+                ctl,
                 check_box(
                     {
                         let picked = ctl.picked;
@@ -1468,17 +1442,16 @@ fn outcome_row(ctl: Ctl, o: OutcomeVm, last: bool) -> AnyElement {
                 false,
                 false,
             ),
-            g_cell(o.name.clone()),
-            g_cell(o.r#type.clone()),
-            g_cell(o.status.clone()),
-            g_cell(o.authors.clone()),
-            g_cell(o.submit_date.clone()),
-            g_cell(o.publish_date.clone()),
-            g_cell(o.journal.clone()),
-            g_cell(o.description.clone()),
+            g_cell(ctl, o.name.clone()),
+            g_cell(ctl, o.r#type.clone()),
+            g_cell(ctl, o.status.clone()),
+            g_cell(ctl, o.authors.clone()),
+            g_cell(ctl, o.submit_date.clone()),
+            g_cell(ctl, o.publish_date.clone()),
+            g_cell(ctl, o.journal.clone()),
+            g_cell(ctl, o.description.clone()),
             attach_cell(ctl, id, has, missing),
         ],
-        tpl.as_str(),
         32.0,
     )
     .when(!last, |v| {
@@ -1904,10 +1877,8 @@ pub fn Page() -> impl IntoElement {
     let menu_xy = signal((0.0_f32, 0.0_f32));
     let menu_for = signal(-1_i64);
     let dlg = signal(None::<Dlg>);
-    let table_w = signal(0_f32);
 
-    // 派生：px 轨道模板（on_layout 实测宽现算）/ 当前项目 / 内存筛选结果
-    let tpl = computed(move || SharedString::from(cols_tpl(table_w.get())));
+    // 派生：当前项目 / 内存筛选结果（列宽在 `ctl.ocols` 里自持信号）
     let cur_project = computed(move || match project.get() {
         Some(id) => projects.get().into_iter().find(|p| p.id == id),
         None => None,
@@ -1940,8 +1911,7 @@ pub fn Page() -> impl IntoElement {
         menu_for,
         menu_xy,
         dlg,
-        table_w,
-        tpl,
+        ocols: crate::ui::Cols::new(&OC_COLS, OC_FILL),
         cur_project,
         filtered,
     };
@@ -1976,18 +1946,18 @@ pub fn Page() -> impl IntoElement {
             if ctl.loading.get() {
                 return vec![placeholder_card("正在加载成果数据…", false)];
             }
-            vec![table_frame(table_head(ctl), table_body_dyn(ctl))
-                .on_layout(move |b: &Bounds<Points>| {
-                    // 扣掉 .table-frame 左右各 1px 边框 → 行容器可用宽
-                    let w = (b.size.width.0 - 2.0).round();
-                    if ctl.table_w.get_untracked() != w {
-                        ctl.table_w.set(w);
-                    }
-                })
-                .into_element()]
+            vec![table_frame(table_head(ctl), table_body_dyn(ctl)).into_element()]
         }))
         .child(dialog_layer(ctl))
         .child(attach_menu_layer(ctl))
+        .on_mouse_move({
+            let c = ctl.ocols;
+            move |e: &MouseEvent| c.move_to(e.page_position.x.0)
+        })
+        .on_press_up({
+            let c = ctl.ocols;
+            move |_: &PressEvent| c.end_drag()
+        })
         .into_element()
 }
 

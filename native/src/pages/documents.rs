@@ -156,6 +156,15 @@ fn enum_select(
         )
 }
 
+/// 文档表出厂列宽（批次 D：全站统一 = 旧「支出管理表」形态）：
+/// 勾选 40（旧 `th{width:40}`）/ **文档名称 = 让位列**（旧 `minWidth:200`）/ 类型 90 / 版本 70 /
+/// 关键词 140（旧 `minWidth:140`）/ 上传时间 140（旧 `width:140`）/ 描述 220 / 文档附件 96。
+/// 旧页唯一没写宽度的是「描述」（= 事实上的让位列），按统一规则让位改给主文本列「文档名称」，
+/// 描述与关键词转为可拖定宽（初值 = 本页此前渲染出来的 220 / 140）。
+const DOC_COLS: [f32; 8] = [40.0, 200.0, 90.0, 70.0, 140.0, 140.0, 220.0, 96.0];
+/// 让位列下标（文档名称）。
+const DOC_FILL: usize = 1;
+
 /// 自绘复选框（勾选列/全选列共用）。
 fn check_box(on: bool, on_press: impl Fn() + 'static) -> impl IntoElement {
     crate::ui::check_box(move || on, on_press)
@@ -171,27 +180,20 @@ fn toggle_id(sel: Signal<Vec<i64>>, id: i64) {
     });
 }
 
-/// 表格单元格（皮 = `ui::cell`，旧 `tbody td` 12px / pad 4·8 / 下分隔线 / min_h 32；
-/// 本页只管列宽：`grow` 时 flex_1+min_w(width)，否则定宽不可缩）。
-fn cell(value: String, width: f32, grow: bool) -> View {
-    let v = crate::ui::cell(value, crate::ui::Td::left());
-    if grow {
-        v.flex_1().min_w(px(width))
-    } else {
-        v.w(px(width)).min_w(px(width)).flex_shrink(0.0)
-    }
+/// 文本数据格（批次 D：皮 = `ui::cell`（旧 `tbody td` 12px / pad 4·8 / 下分隔线 / min_h 32），
+/// 宽度 = `Cols::flexed(i,..)` 让位/定宽统一给；自动带 tooltip = 旧 `<td title>`）。
+fn cell(ctx: Ctx, i: usize, value: String) -> View {
+    let x = ctx.dcols;
+    x.flexed(i, x.cell(value, crate::ui::Td::left()))
 }
 
-/// 表头单元格（皮 = `ui::head_cell`，旧 `thead th`：12px/**500**/pad 8/列间右竖线/**居中**——
-/// 旧 th 不写 text-align 就是浏览器默认居中，此前本页是 13px 半粗左对齐，属抄漏）。`last` = 末列去右竖线。
-fn head_cell(label: &'static str, width: f32, grow: bool, last: bool) -> View {
+/// 表头格（皮 = `ui::head_cell`，旧 `thead th`：12px/**500**/pad 8/列间右竖线/**居中**；
+/// 末列去右竖线；批次 D 起右缘挂 `.th-resizer` 把手，让位列「文档名称」不给）。
+fn head_cell(ctx: Ctx, i: usize, label: &'static str) -> View {
+    let x = ctx.dcols;
     let h = crate::ui::Head::default();
-    let v = crate::ui::head_cell(label, if last { h.last() } else { h });
-    if grow {
-        v.flex_1().min_w(px(width))
-    } else {
-        v.w(px(width)).min_w(px(width)).flex_shrink(0.0)
-    }
+    let h = if i + 1 == x.count() { h.last() } else { h };
+    x.flexed(i, x.head(i, label, h))
 }
 
 /// 原生 alert 信息窗（替代旧页 alert()）。
@@ -264,6 +266,8 @@ struct Ctx {
     keyword: Signal<String>,
     filter_type: Signal<String>,
     selected: Signal<Vec<i64>>,
+    /// 文档表列宽（批次 D：可拖，`Cols` 信号组）
+    dcols: crate::ui::Cols,
     // 附件动作菜单（旧 `.voucher-menu`：从按钮处定位弹出，故要记住锚点）
     att_open: Signal<bool>,
     att_xy: Signal<(f32, f32)>,
@@ -871,8 +875,8 @@ fn attach_cell(row: &DocRow, ctx: Ctx) -> View {
         "管理附件"
     };
     view()
-        .w(px(96.0))
-        .flex_shrink(0.0)
+        .flex_row()
+        .w_full()
         .items_center()
         .tooltip(crate::ui::tip(text(tip)))
         // 旧 `.voucher-menu` 的锚点 = 按钮矩形左上角。NSH 里 `Button` 组件的事件不带坐标
@@ -1103,8 +1107,10 @@ fn table_body(ctx: Ctx) -> AnyElement {
                 view()
                     .flex_row()
                     .items_center()
-                    .child(
-                        ui::head_box(
+                    .child(ctx.dcols.flexed(
+                        0,
+                        ctx.dcols.head_box(
+                            0,
                             check_box(all_on, {
                                 let s = ctx.selected;
                                 let ids = all_ids.clone();
@@ -1112,18 +1118,15 @@ fn table_body(ctx: Ctx) -> AnyElement {
                             })
                             .into_element(),
                             crate::ui::Head::default(),
-                        )
-                        .w(px(40.0))
-                        .min_w(px(40.0))
-                        .flex_shrink(0.0),
-                    )
-                    .child(head_cell("文档名称", 200.0, true, false))
-                    .child(head_cell("类型", 90.0, false, false))
-                    .child(head_cell("版本", 70.0, false, false))
-                    .child(head_cell("关键词", 140.0, true, false))
-                    .child(head_cell("上传时间", 140.0, false, false))
-                    .child(head_cell("描述", 220.0, true, false))
-                    .child(head_cell("文档附件", 96.0, false, true)),
+                        ),
+                    ))
+                    .child(head_cell(ctx, 1, "文档名称"))
+                    .child(head_cell(ctx, 2, "类型"))
+                    .child(head_cell(ctx, 3, "版本"))
+                    .child(head_cell(ctx, 4, "关键词"))
+                    .child(head_cell(ctx, 5, "上传时间"))
+                    .child(head_cell(ctx, 6, "描述"))
+                    .child(head_cell(ctx, 7, "文档附件")),
             )
             .into_element(),
         ];
@@ -1143,30 +1146,41 @@ fn table_body(ctx: Ctx) -> AnyElement {
                     .items_center()
                     .hover(|s| s.bg(move || crate::ui::hover_bg()))
                     .child(
-                        ui::cell_box(
-                            check_box(checked, move || toggle_id(sel_sig, id)).into_element(),
-                            crate::ui::Td::center(),
-                        )
-                        .w(px(40.0))
-                        .min_w(px(40.0))
-                        .flex_shrink(0.0),
+                        ctx.dcols
+                            .flexed(
+                                0,
+                                ctx.dcols.cell_box(
+                                    check_box(checked, move || toggle_id(sel_sig, id)).into_element(),
+                                    crate::ui::Td::left(),
+                                ),
+                            )
+                            .into_element(),
                     )
-                    .child(cell(d.name.clone(), 200.0, true))
-                    .child(cell(d.doc_type.clone(), 90.0, false))
-                    .child(cell(d.version.clone().unwrap_or_default(), 70.0, false))
-                    .child(cell(d.keywords.clone().unwrap_or_default(), 140.0, true))
+                    .child(cell(ctx, 1, d.name.clone()))
+                    .child(cell(ctx, 2, d.doc_type.clone()))
+                    .child(cell(ctx, 3, d.version.clone().unwrap_or_default()))
+                    .child(cell(ctx, 4, d.keywords.clone().unwrap_or_default()))
+                    .child(cell(
+                        ctx,
+                        5,
+                        d.upload_time
+                            .as_deref()
+                            .map(trunc_minute)
+                            .unwrap_or_default(),
+                    ))
+                    .child(cell(ctx, 6, d.description.clone().unwrap_or_default()))
+                    // 末列：旧 `.voucher-cell{text-align:center}` → 容器格居中
                     .child(
-                        cell(
-                            d.upload_time
-                                .as_deref()
-                                .map(trunc_minute)
-                                .unwrap_or_default(),
-                            140.0,
-                            false,
-                        ),
+                        ctx.dcols
+                            .flexed(
+                                7,
+                                ctx.dcols.cell_box(
+                                    attach_cell(&row, ctx).into_element(),
+                                    crate::ui::Td::center(),
+                                ),
+                            )
+                            .into_element(),
                     )
-                    .child(cell(d.description.clone().unwrap_or_default(), 220.0, true))
-                    .child(attach_cell(&row, ctx))
                     .into_element(),
             );
         }
@@ -1189,6 +1203,7 @@ pub fn Page() -> impl IntoElement {
         keyword: signal(String::new()),
         filter_type: signal(ALL_TYPE.to_string()),
         selected: signal(Vec::new()),
+        dcols: crate::ui::Cols::new(&DOC_COLS, DOC_FILL),
         att_open: signal(false),
         att_xy: signal((0.0, 0.0)),
         att_id: signal(0_i64),
@@ -1316,6 +1331,15 @@ pub fn Page() -> impl IntoElement {
         .child(
             ui::table_frame(false).child(scroll().flex_1().min_h(px(0.0)).child(table_body(ctx))),
         )
+        // 列宽拖动：`on_mouse_move` / `on_press_up` 必须挂**页面根**（挂子树会因重渲染丢链）
+        .on_mouse_move({
+            let c = ctx.dcols;
+            move |e: &MouseEvent| c.move_to(e.page_position.x.0)
+        })
+        .on_press_up({
+            let c = ctx.dcols;
+            move |_: &PressEvent| c.end_drag()
+        })
         // 附件动作窗
         .child(att_menu_layer(ctx))
         // 新增/编辑表单窗

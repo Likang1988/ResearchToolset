@@ -22,9 +22,8 @@
 //! 导出：`excel::export_activities_to_xlsx`（9 列，不含附件列，导出全部活动）。
 //!
 //! 表格皮：旧页是 `<table class="data-table">`（th `width/minWidth` + td 默认左对齐、
-//! `.voucher-cell` 居中）。NSH 里一律 **CSS grid 行**：表头行与每个数据行套同一个
-//! template（`cols_tpl()`），轨道全用 px（`1fr`/`minmax()` 在 NSH 会按轨道最大值展开），
-//! 4 个可伸缩列（活动名称/主办方/活动地点/参与人员）按 `on_layout` 量到的表格宽度现算。
+//! `.voucher-cell` 居中）。NSH 里一律 **CSS grid 行** + `ui::Cols` 可拖宽列（批次 D 与支出
+//! 管理表统一：非让位列右缘 6px 把手、让位列 `1fr`、文本格省略号 + tooltip）。
 //!
 //! 共享小 helper 全部内联在本文件（禁建共享文件、不改他页可见性）。
 
@@ -72,22 +71,11 @@ const FS_CELL: f32 = 13.0;
 const FS_HEAD: f32 = 12.0;
 const FS_TITLE: f32 = 16.0;
 
-/// 表格列：定宽（旧 th `width`）。
-const W_CHECK: f32 = 40.0;
-const W_TYPE: f32 = 80.0;
-const W_STATUS: f32 = 80.0;
-const W_START: f32 = 110.0;
-const W_END: f32 = 110.0;
-const W_ATT: f32 = 90.0;
-/// 表格列：旧 th `minWidth`（可伸缩列的下限）。
-const MIN_NAME: f32 = 180.0;
-const MIN_ORG: f32 = 140.0;
-const MIN_PLACE: f32 = 130.0;
-/// 旧「参与人员」列无 width：按剩余宽度分配，这里给同样的下限（= 内容自然宽近似）。
-const MIN_PEOPLE: f32 = 160.0;
-/// 表格自然最小宽 = 定宽轨道之和 + 四个伸缩列下限之和（旧页此时出横向滚动条）。
-const NATURAL_MIN: f32 =
-    W_CHECK + W_TYPE + W_STATUS + W_START + W_END + W_ATT + MIN_NAME + MIN_ORG + MIN_PLACE + MIN_PEOPLE;
+/// 表格列宽（`ui::Cols` 初值，可拖宽，不落库）：定宽列抄旧 th `width`，
+/// 三条旧 `minWidth` 伸缩列（主办方 140 / 活动地点 130 / 参与人员 160）按自然最小宽定宽。
+const AC_COLS: [f32; 10] = [40.0, 180.0, 80.0, 80.0, 140.0, 110.0, 110.0, 130.0, 160.0, 90.0];
+/// 让位列 = 活动名称（本页主文本列，旧 `minWidth:180`）。
+const AC_FILL: usize = 1;
 
 fn today_str() -> String {
     Local::now().format("%Y-%m-%d").to_string()
@@ -566,68 +554,41 @@ fn modal(
 
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 表格皮（旧 `.table-frame` + `.data-table`）：grid 行，px 轨道，表头/数据同一 template
+// 表格皮（旧 `.table-frame` + `.data-table`）：grid 行 + `ui::Cols` 可拖宽列
 // ─────────────────────────────────────────────────────────────────────────────
 
-/// 10 列 template：4 个可伸缩列（活动名称 / 主办方 / 活动地点 / 参与人员）按面板宽现算。
-/// 定宽轨道 = 旧 th width（40/80/80/110/110/90）；伸缩列下限 = 旧 th minWidth。
-fn cols_tpl(panel: f32) -> String {
-    let fixed = W_CHECK + W_TYPE + W_STATUS + W_START + W_END + W_ATT;
-    let mins = MIN_NAME + MIN_ORG + MIN_PLACE + MIN_PEOPLE;
-    let avail = (panel - 2.0 - fixed).max(mins);
-    let extra = avail - mins;
-    // 旧 auto 布局：按各列 minWidth 比例分摊剩余宽度
-    let w = |min: f32| (min + extra * (min / mins)).round().max(1.0) as i32;
-    format!(
-        "{}px {}px {}px {}px {}px {}px {}px {}px {}px {}px",
-        W_CHECK as i32,
-        w(MIN_NAME),
-        W_TYPE as i32,
-        W_STATUS as i32,
-        w(MIN_ORG),
-        W_START as i32,
-        W_END as i32,
-        w(MIN_PLACE),
-        w(MIN_PEOPLE),
-        W_ATT as i32,
-    )
-}
-
-/// grid 行（旧 `<tr>`）。
-fn grid_row(cells: Vec<AnyElement>, template: &str, height: f32) -> View {
-    view()
-        .grid()
-        .grid_template_columns(SharedString::from(template.to_string()))
-        .items_center()
-        .gap_0()
-        .w_full()
-        .min_w(px(NATURAL_MIN))
-        // 旧 `tbody td{height:32px}` = 下限语义 → min_h
-        .min_h(px(height))
-        .flex_shrink_0()
-        .child(cells)
+/// grid 行（旧 `<tr>`；列模板 = `ctl.acols.tpl()`，表头与数据行共用）。
+fn grid_row(ctl: Ctl, cells: Vec<AnyElement>, height: f32) -> View {
+    // 旧 `tbody td{height:32px}` = 下限语义 → min_h
+    ctl.acols.row(cells, height)
 }
 
 /// grid 表头行（旧 `thead tr`：`--header-bg` 底 + 下 1px 边线；sticky 由「表头不进滚动区」实现）。
-fn grid_head(cells: Vec<AnyElement>, template: &str) -> View {
-    crate::ui::head_row(grid_row(cells, template, crate::ui::ROW_MIN_H))
+fn grid_head(ctl: Ctl, cells: Vec<AnyElement>) -> View {
+    crate::ui::head_row(ctl.acols.row(cells, crate::ui::ROW_MIN_H))
 }
 
-/// grid 表头格（旧 th：12px `--text-secondary`、weight 500、padding 8、右 1px 分隔线）。
-fn g_head(label: &'static str, first: bool, last: bool, center: bool) -> AnyElement {
-    // 旧 `thead th`：居中 + 12px/**500**/pad 8/右竖线（末列无）；本页此前漏了字重
-    let place = if first || center {
-        crate::ui::Place::Center
-    } else {
-        crate::ui::Place::Left
-    };
-    let h = crate::ui::Head::at(place);
-    crate::ui::head_cell(label, if last { h.last() } else { h }).into_element()
+/// grid 表头格（旧 th：12px `--text-secondary`、weight 500、padding 8、右 1px 分隔线；
+/// 本页 10 列 th 全居中；末列去分隔线；非让位列右缘 6px 拖宽把手）。
+fn g_head(ctl: Ctl, i: usize, label: &'static str) -> AnyElement {
+    let x = ctl.acols;
+    let h = crate::ui::Head::at(crate::ui::Place::Center);
+    let h = if i + 1 == x.count() { h.last() } else { h };
+    x.head(i, label, h).into_element()
+}
+
+/// 表头格（放全选框；皮肤同 `g_head`，此前用数据格 td 皮）。
+fn g_head_box(ctl: Ctl, i: usize, inner: AnyElement) -> AnyElement {
+    let x = ctl.acols;
+    let h = crate::ui::Head::at(crate::ui::Place::Center);
+    let h = if i + 1 == x.count() { h.last() } else { h };
+    x.head_box(i, inner, h).into_element()
 }
 
 /// grid 数据格（旧 td：13px、padding 4/8、下 1px 分隔线；`center` = 居中）。
 fn g_cell(
-    value: impl IntoReactive<SharedString> + 'static,
+    ctl: Ctl,
+    value: impl IntoReactive<SharedString> + Clone + 'static,
     center: bool,
 ) -> AnyElement {
     // 旧 `tbody td`：12px（本页原用 FS_CELL=13）/ pad 4·8 / 下分隔线 rgba(0,0,0,.04)
@@ -636,17 +597,17 @@ fn g_cell(
     } else {
         crate::ui::Td::left()
     };
-    crate::ui::cell(value, t).into_element()
+    ctl.acols.cell(value, t).into_element()
 }
 
 /// grid 容器格（勾选 / 附件按钮等非文本内容）。
-fn g_box(content: AnyElement, center: bool) -> AnyElement {
+fn g_box(ctl: Ctl, content: AnyElement, center: bool) -> AnyElement {
     let t = if center {
         crate::ui::Td::center()
     } else {
         crate::ui::Td::left()
     };
-    crate::ui::cell_box(content, t).into_element()
+    ctl.acols.cell_box(content, t).into_element()
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -681,8 +642,8 @@ struct Ctl {
     form: Signal<Option<Form>>,
     del_ask: Signal<Option<DeleteAsk>>,
     att_ask: Signal<Option<AttAsk>>,
-    // 量到的表格宽度（现算 px 轨道）
-    table_w: Signal<f32>,
+    // 可拖宽列（批次 D：与支出管理表统一）
+    acols: crate::ui::Cols,
     // 派生
     filtered: Memo<Vec<RowVm>>,
 }
@@ -1594,12 +1555,14 @@ fn voucher_item(
 }
 
 /// 一行活动（旧 `<tr>`）。
-fn data_row(ctl: Ctl, tpl: String, r: RowVm) -> AnyElement {
+fn data_row(ctl: Ctl, r: RowVm) -> AnyElement {
     let id = r.id;
     let for_menu = r.clone();
     grid_row(
+        ctl,
         vec![
             g_box(
+                ctl,
                 check_box(
                     {
                         let c = ctl;
@@ -1609,14 +1572,14 @@ fn data_row(ctl: Ctl, tpl: String, r: RowVm) -> AnyElement {
                 ),
                 false,
             ),
-            g_cell(r.name.clone(), false),
-            g_cell(r.r#type.clone(), false),
-            g_cell(r.status.clone(), false),
-            g_cell(r.organizer.clone(), false),
-            g_cell(r.start_date.clone(), false),
-            g_cell(r.end_date.clone(), false),
-            g_cell(r.location.clone(), false),
-            g_cell(r.participants.clone(), false),
+            g_cell(ctl, r.name.clone(), false),
+            g_cell(ctl, r.r#type.clone(), false),
+            g_cell(ctl, r.status.clone(), false),
+            g_cell(ctl, r.organizer.clone(), false),
+            g_cell(ctl, r.start_date.clone(), false),
+            g_cell(ctl, r.end_date.clone(), false),
+            g_cell(ctl, r.location.clone(), false),
+            g_cell(ctl, r.participants.clone(), false),
             view()
                 .flex_row()
                 .items_center()
@@ -1627,7 +1590,6 @@ fn data_row(ctl: Ctl, tpl: String, r: RowVm) -> AnyElement {
                 .child(voucher_btn(ctl, for_menu.clone()))
                 .into_element(),
         ],
-        &tpl,
         32.0,
     )
     .hover(|s| s.bg(move || crate::ui::hover_bg()))
@@ -1636,9 +1598,10 @@ fn data_row(ctl: Ctl, tpl: String, r: RowVm) -> AnyElement {
 
 /// 表体（旧 `.table-frame` > `.data-table`：表头固定、表体滚动、空态提示）。
 fn table_frame(ctl: Ctl) -> AnyElement {
-    let tpl = cols_tpl(ctl.table_w.get());
     let head = vec![
-        g_box(
+        g_head_box(
+            ctl,
+            0,
             check_box(
                 {
                     let c = ctl;
@@ -1650,17 +1613,16 @@ fn table_frame(ctl: Ctl) -> AnyElement {
                 },
                 move || ctl.toggle_select_all(),
             ),
-            true,
         ),
-        g_head("活动名称", false, false, true),
-        g_head("类型", false, false, true),
-        g_head("状态", false, false, true),
-        g_head("主办方", false, false, true),
-        g_head("开始日期", false, false, true),
-        g_head("结束日期", false, false, true),
-        g_head("活动地点", false, false, true),
-        g_head("参与人员", false, false, true),
-        g_head("活动附件", false, true, true),
+        g_head(ctl, 1, "活动名称"),
+        g_head(ctl, 2, "类型"),
+        g_head(ctl, 3, "状态"),
+        g_head(ctl, 4, "主办方"),
+        g_head(ctl, 5, "开始日期"),
+        g_head(ctl, 6, "结束日期"),
+        g_head(ctl, 7, "活动地点"),
+        g_head(ctl, 8, "参与人员"),
+        g_head(ctl, 9, "活动附件"),
     ];
     view()
         .flex_1()
@@ -1669,22 +1631,12 @@ fn table_frame(ctl: Ctl) -> AnyElement {
         .border(px(1.0))
         .border_color(move || theme().border)
         .overflow_hidden()
-        .on_layout({
-            let sig = ctl.table_w;
-            move |b: &Bounds<Points>| {
-                let w = b.size.width.0.round();
-                if w > 1.0 && sig.get_untracked() != w {
-                    sig.set(w);
-                }
-            }
-        })
-        .child(grid_head(head, &tpl).into_element())
+        .child(grid_head(ctl, head).into_element())
         .child(
             scroll()
                 .flex_1()
                 .min_h(px(0.0))
                 .child(dynamic(move || {
-                    let tpl = cols_tpl(ctl.table_w.get());
                     let rows = ctl.filtered.get();
                     if rows.is_empty() {
                         return vec![view()
@@ -1700,7 +1652,7 @@ fn table_frame(ctl: Ctl) -> AnyElement {
                             )
                             .into_element()];
                     }
-                    rows.into_iter().map(|r| data_row(ctl, tpl.clone(), r)).collect()
+                    rows.into_iter().map(|r| data_row(ctl, r)).collect()
                 }))
                 .into_element(),
         )
@@ -1964,7 +1916,6 @@ pub fn Page() -> impl IntoElement {
     let form = signal(None::<Form>);
     let del_ask = signal(None::<DeleteAsk>);
     let att_ask = signal(None::<AttAsk>);
-    let table_w = signal(0.0_f32);
 
     // 旧 filteredActivities
     let filtered = computed(move || {
@@ -1996,7 +1947,7 @@ pub fn Page() -> impl IntoElement {
         form,
         del_ask,
         att_ask,
-        table_w,
+        acols: crate::ui::Cols::new(&AC_COLS, AC_FILL),
         filtered,
     };
 
@@ -2040,5 +1991,13 @@ pub fn Page() -> impl IntoElement {
             move || form_dialog(ctl),
         ))
         .child(att_menu_layer(ctl))
+        .on_mouse_move({
+            let c = ctl.acols;
+            move |e: &MouseEvent| c.move_to(e.page_position.x.0)
+        })
+        .on_press_up({
+            let c = ctl.acols;
+            move |_: &PressEvent| c.end_drag()
+        })
         .into_element()
 }

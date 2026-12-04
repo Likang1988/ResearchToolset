@@ -53,20 +53,13 @@ const KEEP_DAYS_DEFAULT: i64 = 180;
 const ALL_TYPE: &str = "全部类型";
 const ALL_ACTION: &str = "全部动作";
 
-/// 日志表定宽列（px）：时间（nowrap）/ 类型 / 动作。
-const T_TIME: f32 = 150.0;
-const T_TYPE: f32 = 76.0;
-const T_ACTION: f32 = 76.0;
-/// 弹性列最小宽：描述 / 相关信息 / 原数据 / 新数据（旧 `.help-log-cell-diff{min-width:120}`）。
-const FLEX_MIN: [f32; 4] = [160.0, 120.0, 120.0, 120.0];
-/// 弹性列分配权重。
-const FLEX_W: [f32; 4] = [1.0, 0.75, 1.25, 1.25];
-const FLEX_W_SUM: f32 = 4.25;
-/// 旧 `.help-log-cell-diff { max-width: 260px }`。
-const DIFF_MAX: f32 = 260.0;
-/// 表格自然最小总宽（窗口更窄时按此保底，右侧裁剪）。
-const NATURAL_W: f32 =
-    T_TIME + T_TYPE + T_ACTION + FLEX_MIN[0] + FLEX_MIN[1] + FLEX_MIN[2] + FLEX_MIN[3];
+/// 日志表出厂列宽（批次 D：全站统一 = 旧「支出管理表」的定宽 + 让位 + 可拖形态）。
+/// 时间（旧 `.help-log-cell-nowrap`）/ 类型 / 动作 = 定宽（旧值不变）；
+/// **描述** = 唯一让位列（本页主文本列）；相关信息 / 原数据 / 新数据 = 原弹性列按各自
+/// 自然最小宽转可拖定宽（旧 `.help-log-cell-diff{min-width:120px}`、描述最小 160）。
+const LOG_COLS: [f32; 7] = [150.0, 76.0, 76.0, 160.0, 120.0, 120.0, 120.0];
+/// 让位列下标（描述）。
+const LOG_FILL: usize = 3;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 展示用日志行（old/new 在建行时算成字段级 diff 文本）
@@ -240,36 +233,6 @@ fn diff_text(old_side: bool, old_data: Option<&str>, new_data: Option<&str>) -> 
     lines.join("\n")
 }
 
-/// grid 列模板：只写 px 轨道（`1fr`/`minmax()` 会按 track MAX 撑开）。
-/// 表头行与每个数据行共用同一串，逐列对齐。
-fn cols_tpl(width: f32) -> String {
-    let fixed = T_TIME + T_TYPE + T_ACTION;
-    let flex_min_sum: f32 = FLEX_MIN.iter().sum();
-    let avail = (width - fixed).max(flex_min_sum);
-    let extra = (avail - flex_min_sum).max(0.0);
-    let mut w = FLEX_MIN;
-    for i in 0..4 {
-        w[i] += extra * FLEX_W[i] / FLEX_W_SUM;
-    }
-    // diff 列不超旧 max-width 260，多出的宽度回补给描述/相关信息
-    let mut back = 0.0;
-    for i in 2..4 {
-        if w[i] > DIFF_MAX {
-            back += w[i] - DIFF_MAX;
-            w[i] = DIFF_MAX;
-        }
-    }
-    if back > 0.0 {
-        let sum = FLEX_W[0] + FLEX_W[1];
-        w[0] += back * FLEX_W[0] / sum;
-        w[1] += back * FLEX_W[1] / sum;
-    }
-    format!(
-        "{T_TIME}px {T_TYPE}px {T_ACTION}px {:.1}px {:.1}px {:.1}px {:.1}px",
-        w[0], w[1], w[2], w[3]
-    )
-}
-
 // ─────────────────────────────────────────────────────────────────────────────
 // 主题持久化（lib.rs::apply_saved_theme 约定：nsh_theme.txt = light/dark，
 // 跟随系统 = 删文件）
@@ -346,8 +309,8 @@ struct Ctl {
     confirm_prune: Signal<bool>,
     prune_busy: Signal<bool>,
     prune_msg: Signal<Option<SharedString>>,
-    // 表格实测宽（px 轨道现算）
-    table_w: Signal<f32>,
+    // 日志表列宽（批次 D：可拖，`Cols` 信号组）
+    lcols: crate::ui::Cols,
 }
 
 /// 旧 `f.x || null`：空白条件不过滤。
@@ -516,9 +479,6 @@ impl Ctl {
         self.confirm_prune.set(false);
     }
 
-    fn tpl(self) -> SharedString {
-        SharedString::from(cols_tpl(self.table_w.get()).to_string())
-    }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -783,73 +743,32 @@ fn theme_radio(mode: Appearance, label: &'static str, ctl: Ctl) -> AnyElement {
 
 // ── 日志表（旧 .data-table + .help-log-wrap）─────────────────────────────────
 
-/// grid 行（旧 `<tr>`）：表头与数据行共用同一 px 轨道模板。
-fn grid_row(cells: Vec<AnyElement>, tpl: SharedString, min_height: f32) -> View {
-    view()
-        .grid()
-        .grid_template_columns(tpl)
-        .items_start()
-        .gap_0()
-        .w_full()
-        .min_h(px(min_height))
-        .flex_shrink_0()
-        .child(cells)
+/// grid 行（旧 `<tr>`）：列模板来自 `ctl.lcols`（批次 D：可拖宽）。
+fn grid_row(ctl: Ctl, cells: Vec<AnyElement>) -> View {
+    ctl.lcols.row(cells, 32.0)
 }
 
-/// 旧 `th`：12px/500、--text-secondary、nowrap、列间 1px 右分隔线（末列无）。
-fn g_head(label: &'static str, last: bool) -> AnyElement {
-    view()
-        .flex_row()
-        .items_center()
-        .px_2()
-        .py_2()
-        .min_w(px(0.0))
-        .overflow_hidden()
-        .border_r(px(1.0))
-        .border_color(move || theme().border)
-        .when(last, |v| v.border_r(px(0.0)))
-        .child(
-            text(label)
-                .text_size(px(12.0))
-                .font_weight(FontWeight::MEDIUM)
-                .whitespace_nowrap()
-                .text_color(move || crate::ui::ink_secondary()),
-        )
-        .into_element()
+/// 旧 `th`：12px/**500**、--text-secondary、列间 1px 右分隔线（末列无）；
+/// 批次 D 起右缘挂 `.th-resizer` 把手（让位列「描述」不给把手）。
+fn g_head(ctl: Ctl, i: usize, label: &'static str) -> AnyElement {
+    let h = crate::ui::Head::default();
+    let h = if i + 1 == ctl.lcols.count() { h.last() } else { h };
+    ctl.lcols.head(i, label, h).into_element()
 }
 
-/// 旧 `td`：4/8 内衬、顶对齐（`.help-log-wrap tbody td{vertical-align:top}`）。
-fn g_cell(value: impl IntoReactive<SharedString> + 'static, nowrap: bool) -> AnyElement {
-    view()
-        .flex_row()
-        .items_start()
-        .px_2()
-        .py_1()
-        .min_w(px(0.0))
-        .overflow_hidden()
-        .when(nowrap, |v| v.whitespace_nowrap())
-        .child(
-            text(value)
-                .text_size(px(12.0))
-                .text_color(move || theme().foreground),
-        )
-        .into_element()
-}
-
-/// 原/新数据格（旧 `.help-log-cell-diff`：12px、--text-secondary、pre-wrap、可断词）。
+/// 原/新数据格（旧 `.help-log-cell-diff`：12px、--text-secondary、**pre-wrap 多行**、可断词
+/// → 不能用会截断的 `Cols::cell`，改容器格 + 自带顶对齐）。
 fn g_diff_cell(value: impl IntoReactive<SharedString> + 'static) -> AnyElement {
     view()
-        .flex_row()
+        .flex_col()
         .items_start()
-        .px_2()
-        .py_1()
+        .w_full()
         .min_w(px(0.0))
-        .overflow_hidden()
         .child(
             text(value)
                 .text_size(px(12.0))
                 .line_height(LineHeight::Multiple(1.5))
-                .text_color(move || theme().muted_foreground),
+                .text_color(move || crate::ui::ink_secondary()),
         )
         .into_element()
 }
@@ -943,7 +862,7 @@ pub fn Page() -> impl IntoElement {
         confirm_prune: signal(false),
         prune_busy: signal(false),
         prune_msg: signal(None),
-        table_w: signal(NATURAL_W),
+        lcols: crate::ui::Cols::new(&LOG_COLS, LOG_FILL),
     };
     // 与 lib.rs::apply_saved_theme 同步（启动时已套用；组件内保持同一状态）
     set_color_scheme(ctl.theme_mode.get_untracked());
@@ -1208,6 +1127,15 @@ pub fn Page() -> impl IntoElement {
                         .child(spacer_footer()),
                 ),
         )
+        // 列宽拖动：`on_mouse_move` / `on_press_up` 必须挂**页面根**（挂子树会因重渲染丢链）
+        .on_mouse_move({
+            let c = ctl.lcols;
+            move |e: &MouseEvent| c.move_to(e.page_position.x.0)
+        })
+        .on_press_up({
+            let c = ctl.lcols;
+            move |_: &PressEvent| c.end_drag()
+        })
         .child(overlays)
 }
 
@@ -1217,19 +1145,9 @@ pub fn Page() -> impl IntoElement {
 
 fn logs_body(ctl: Ctl) -> AnyElement {
     card_body(vec![
-        // 筛选行（旧 .expense-filter）
-        view()
-            .flex_row()
-            .items_center()
-            .flex_wrap()
-            .gap(px(6.0))
-            .px(px(12.0))
-            .py(px(8.0))
+        // 筛选条（批次 C3 的唯一实现；本轮补上此前漏掉的 settings 侧）
+        crate::ui::filter_bar()
             .mt(px(14.0))
-            .rounded(move || theme().radius)
-            .border(px(1.0))
-            .border_color(move || theme().border)
-            .bg(move || theme().muted.opacity(0.3))
             .child(sub_label("类型:"))
             .child(facet_select(ctl.type_sel, ALL_TYPE, ctl.types, 130.0))
             .child(sub_label("动作:"))
@@ -1341,15 +1259,6 @@ fn log_content(ctl: Ctl) -> Vec<AnyElement> {
             .border_color(move || theme().border)
             .overflow_hidden()
             .child(table_head(ctl))
-            .on_layout({
-                let ctl = ctl;
-                move |b: &Bounds<Points>| {
-                    let w = b.size.width.0.round();
-                    if ctl.table_w.get_untracked() != w {
-                        ctl.table_w.set(w);
-                    }
-                }
-            })
             .child(
                 // 旧 .help-log-wrap：max-height 480 + overflow auto
                 scroll()
@@ -1363,22 +1272,18 @@ fn log_content(ctl: Ctl) -> Vec<AnyElement> {
 }
 
 fn table_head(ctl: Ctl) -> AnyElement {
-    grid_row(
+    crate::ui::head_row(grid_row(
+        ctl,
         vec![
-            g_head("时间", false),
-            g_head("类型", false),
-            g_head("动作", false),
-            g_head("描述", false),
-            g_head("相关信息", false),
-            g_head("原数据", false),
-            g_head("新数据", true),
+            g_head(ctl, 0, "时间"),
+            g_head(ctl, 1, "类型"),
+            g_head(ctl, 2, "动作"),
+            g_head(ctl, 3, "描述"),
+            g_head(ctl, 4, "相关信息"),
+            g_head(ctl, 5, "原数据"),
+            g_head(ctl, 6, "新数据"),
         ],
-        ctl.tpl(),
-        32.0,
-    )
-    .bg(move || theme().muted)
-    .border_b(px(1.0))
-    .border_color(move || theme().border)
+    ))
     .into_element()
 }
 
@@ -1391,26 +1296,33 @@ fn table_rows(ctl: Ctl) -> AnyElement {
             move || ctl.logs.get(),
             |r: &LogRow| r.id,
             move |row: ReadSignal<LogRow>, _idx: ReadSignal<usize>| {
-                let tpl = ctl.tpl();
+                // 旧 `.help-log-wrap tbody td{vertical-align:top}`：分隔线仍画在行上（旧 tr 同款），
+                // 五枚单行文本格走 `Cols::cell`（自动 title = 旧 td 无 title，属统一形态的加料），
+                // 原/新数据两枚多行格走 `cell_box`（不能截断）
+                let x = ctl.lcols;
+                let line = crate::ui::Td::left().line(false);
                 view()
                     .flex_col()
                     .w_full()
                     .hover(|s| s.bg(move || crate::ui::hover_bg()))
                     .border_b(px(1.0))
-                    .border_color(move || theme().border.opacity(0.5))
-                    .child(grid_row(
-                        vec![
-                            g_cell(move || row.get().time.clone(), true),
-                            g_cell(move || row.get().type_.clone(), false),
-                            g_cell(move || row.get().action.clone(), false),
-                            g_cell(move || row.get().desc.clone(), false),
-                            g_cell(move || row.get().related.clone(), false),
-                            g_diff_cell(move || row.get().old.clone()),
-                            g_diff_cell(move || row.get().new.clone()),
-                        ],
-                        tpl,
-                        32.0,
-                    ))
+                    .border_color(move || crate::ui::row_line())
+                    .child(
+                        x.row(
+                            vec![
+                                x.cell(move || row.get().time.clone(), line).into_element(),
+                                x.cell(move || row.get().type_.clone(), line).into_element(),
+                                x.cell(move || row.get().action.clone(), line).into_element(),
+                                x.cell(move || row.get().desc.clone(), line).into_element(),
+                                x.cell(move || row.get().related.clone(), line).into_element(),
+                                x.cell_box(g_diff_cell(move || row.get().old.clone()), line)
+                                    .into_element(),
+                                x.cell_box(g_diff_cell(move || row.get().new.clone()), line)
+                                    .into_element(),
+                            ],
+                            32.0,
+                        ),
+                    )
                     .into_element()
             },
         ))

@@ -981,6 +981,278 @@ pub fn track_bg() -> AdaptiveColor {
     adaptive(0xE0_E0E0, 0x3A_3D41)
 }
 
+// ═════════════ 可拖宽表格列组（批次 D · 全站表格 = 旧支出管理页那一套） ═════════════
+//
+// 真值：fluent.css L1542–1572 + old-src\ExpenseManagementPage.tsx L160–204 / L732–745 / L800–806
+//   `.expense-table{table-layout:fixed}` + `<colgroup><col style={{width:w}}>` = 每列**像素定宽**；
+//   表头右缘一个 `.th-resizer`：`position:absolute;top:0;right:0;width:6px;height:100%;
+//     cursor:col-resize;z-index:3`，`:hover` 与 `.active`（拖中）= `background:var(--accent);opacity:.4`；
+//   `th,td{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}` + 每个 `<td title=全值>`；
+//   JS 侧 `COL_MIN_W=40` / `COL_MAX_W=600` / 初值 `[40,100,180,100,100,110,100,140,80]` /
+//     按下记 `(startX,startW)`，move = `clamp(startW+dx,40,600)`，**宽度不持久化**，
+//     把手 `onClick` 阻止冒泡（拖完不触发排序）；旧注释还写明「拖动某列时其余列自动让位」=
+//     fixed 布局把剩余空间按比例摊给各列 → 本壳用一列 `1fr`（让位列）等价。
+// 推广范围（用户 2026-12-04 指示「表格形式都按支出管理表格统一」）：清单 / 文档 / 成果 / 活动 /
+//   经费两表（预算树 + 支出表）/ 设置页日志表。预算编制树与甘特左表是另一族真源，未并入。
+
+/// 列宽下限 / 上限（旧 `COL_MIN_W` / `COL_MAX_W`）。
+pub const COL_MIN_W: f32 = 40.0;
+pub const COL_MAX_W: f32 = 600.0;
+/// 把手宽（旧 `.th-resizer{width:6px}`）。
+pub const COL_HANDLE_W: f32 = 6.0;
+
+/// 一组列宽：与 `Ctl` 里其它信号同规格（`Copy`，渲染期读 = 订阅）。
+#[derive(Clone, Copy)]
+pub struct Cols {
+    widths: Signal<Vec<f32>>,
+    /// 让位列位图（bit i = 第 i 列吃剩余空间：grid 页 `1fr`、flex 页 `flex_1`；
+    /// 让位列伸缩没有稳定语义 → **不给它把手**）
+    fills: u8,
+    /// (列下标, 按下时指针 page x, 按下时该列宽)
+    drag: Signal<Option<(usize, f32, f32)>>,
+    /// 本次按下期间真的拖动过 → 吞掉随后的表头点击（旧把手的 stopPropagation）
+    moved: Signal<bool>,
+    /// 行 `on_layout` 实测到的容器内宽（0 = 还没测到 → 让位列退回 `1fr` 语义）
+    avail: Signal<f32>,
+}
+
+impl Cols {
+    /// 单让位列（旧支出表：只有「内容」一列吃剩余）。
+    pub fn new(widths: &[f32], fill: usize) -> Self {
+        Self::with_fills(widths, if fill < 8 { 1u8 << fill } else { 0 })
+    }
+
+    /// 多让位列（预算树：三个数值列一起吃剩余 = 旧页那三条 `1fr`）。
+    pub fn with_fills(widths: &[f32], fills: u8) -> Self {
+        Self {
+            widths: signal(widths.to_vec()),
+            fills,
+            drag: signal(None),
+            moved: signal(false),
+            avail: signal(0.0_f32),
+        }
+    }
+
+    /// 第 `i` 列是不是让位列。
+    pub fn is_fill(self, i: usize) -> bool {
+        i < 8 && self.fills & (1u8 << i) != 0
+    }
+
+    /// 列数。
+    pub fn count(self) -> usize {
+        self.widths.get().len()
+    }
+
+    /// 第 `i` 列当前宽。
+    pub fn at(self, i: usize) -> f32 {
+        self.widths.get().get(i).copied().unwrap_or(100.0)
+    }
+
+    /// 实际轨道宽：`None` = 还没实测到容器宽（用 `1fr`）；`Some(v)` = 每列 px 轨道。
+    ///
+    /// NSH grid 的 `1fr` 只按**剩余空间**分配、不受最小宽约束 → 定宽列一多（成果 / 活动页
+    /// 定宽之和 930~940）让位列能被压到 0（内容消失）。旧 `<table>` fixed 布局的真值是
+    /// 「定宽列放不下时按比例回缩，谁都不归零」（fluent.css `.data-table{table-layout:fixed}`），
+    /// 这里用实测宽把那条真值显式做出来。
+    fn tracks(self) -> Option<Vec<f32>> {
+        let ws = self.widths.get();
+        let n_fill = ws.iter().enumerate().filter(|(i, _)| self.is_fill(*i)).count();
+        if n_fill == 0 {
+            return Some(ws.clone());
+        }
+        let avail = self.avail.get();
+        if avail <= 0.0 {
+            return None;
+        }
+        let fixed_sum: f32 = ws
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| !self.is_fill(*i))
+            .map(|(_, w)| *w)
+            .sum();
+        let floor = n_fill as f32 * COL_MIN_W;
+        if fixed_sum + floor <= avail {
+            // 放得下：定宽照抄，让位列均分剩余
+            let per = (avail - fixed_sum) / n_fill as f32;
+            Some(
+                ws.iter()
+                    .enumerate()
+                    .map(|(j, w)| if self.is_fill(j) { per } else { *w })
+                    .collect(),
+            )
+        } else if avail > floor {
+            // 放不下：定宽按比例回缩到 `avail − 让位保底`，让位列取保底（旧页右侧裁剪的等价）
+            let scale = (avail - floor) / fixed_sum;
+            Some(
+                ws.iter()
+                    .enumerate()
+                    .map(|(j, w)| if self.is_fill(j) { COL_MIN_W } else { *w * scale })
+                    .collect(),
+            )
+        } else {
+            // 窗口窄到连保底都放不下：照配置宽排，右侧溢出裁剪（= 旧版行为）
+            Some(ws.clone())
+        }
+    }
+
+    /// grid 模板串（旧 fixed + colgroup 的等价）：定宽列 `Wpx`，让位列吃剩余。
+    /// 未实测到容器宽的首帧让位列写 `1fr`，之后一律 px。
+    pub fn tpl(self) -> SharedString {
+        let Some(tracks) = self.tracks() else {
+            let ws = self.widths.get();
+            let mut out = String::new();
+            for (i, w) in ws.iter().enumerate() {
+                if i > 0 {
+                    out.push(' ');
+                }
+                if self.is_fill(i) {
+                    out.push_str("1fr");
+                } else {
+                    out.push_str(&format!("{:.0}px", w));
+                }
+            }
+            return SharedString::from(out);
+        };
+        SharedString::from(
+            tracks
+                .iter()
+                .map(|w| format!("{:.1}px", w))
+                .collect::<Vec<_>>()
+                .join(" "),
+        )
+    }
+
+    /// grid 行（旧 `<tr>`）：一行一个 grid，列模板随列宽信号走。
+    pub fn row(self, cells: Vec<AnyElement>, height: f32) -> View {
+        view()
+            .grid()
+            .grid_template_columns(move || self.tpl())
+            .items_center()
+            .gap_0()
+            .w_full()
+            .min_h(px(height))
+            .flex_shrink_0()
+            .on_layout(move |b: &Bounds<Points>| {
+                // 实测行内宽（减左右各 1px 边框，与旧页 flex 可用宽一致）
+                let w = (b.size.width.0 - 2.0).round();
+                if w > 0.0 && self.avail.get_untracked() != w {
+                    self.avail.set(w);
+                }
+            })
+            .child(cells)
+    }
+
+    /// flex 行的定宽格（清单 / 文档页不是 grid，用这条）：
+    /// 非让位列定宽不可缩；让位列 `flex_1` + `min_w`（保底 `COL_MIN_W`）。
+    pub fn flexed(self, i: usize, v: View) -> View {
+        if self.is_fill(i) {
+            v.flex_1().min_w(px(self.at(i).max(COL_MIN_W)))
+        } else {
+            v.w(px(self.at(i))).min_w(px(self.at(i))).flex_shrink_0()
+        }
+    }
+
+    /// 把手（旧 `.th-resizer`）。用 absolute 贴在表头格右缘：不吃布局宽度，
+    /// 所以表头文字的居中/右贴与无把手时**逐像素相同**（与旧版同一手法）。
+    fn handle(self, i: usize) -> AnyElement {
+        view()
+            .absolute()
+            .top(px(0.0))
+            .bottom(px(0.0))
+            .right(px(0.0))
+            .w(px(COL_HANDLE_W))
+            .z_index(3)
+            .cursor(Cursor::ColResize)
+            .hover(|s| s.bg(accent().opacity(0.4)))
+            .active(|s| s.bg(accent().opacity(0.4)))
+            .on_press_down(move |e: &PressEvent| {
+                if self.is_fill(i) {
+                    return;
+                }
+                let w = self.at(i);
+                self.drag.set(Some((i, e.page_position.x.0, w)));
+                self.moved.set(false);
+            })
+            .into_element()
+    }
+
+    /// 表头格（文本 + 把手）；让位列不给把手。
+    pub fn head(self, i: usize, label: impl IntoReactive<SharedString> + 'static, h: Head) -> View {
+        self.head_box(i, text(label).truncate().into_element(), h)
+    }
+
+    /// 表头格（任意内容：全选框 / 带 ▲▼ 的排序标题串），带把手。
+    pub fn head_box(self, i: usize, inner: AnyElement, h: Head) -> View {
+        let cell = head_box(inner, h);
+        if self.is_fill(i) {
+            cell
+        } else {
+            cell.relative().child(self.handle(i))
+        }
+    }
+
+    /// 拖动中：按 page x 增量改宽（挂在**页面根**的 `on_mouse_move`，挂子树会因重渲染丢链）。
+    /// 上限除了旧 `COL_MAX_W`，再叠一条「不把让位列饿死」：`实测宽 − Σ其它定宽 − 让位保底`。
+    pub fn move_to(self, x: f32) {
+        let Some((i, x0, w0)) = self.drag.get() else {
+            return;
+        };
+        let mut hi = COL_MAX_W;
+        let avail = self.avail.get();
+        if avail > 0.0 {
+            let ws = self.widths.get();
+            let n_fill = ws.iter().enumerate().filter(|(j, _)| self.is_fill(*j)).count();
+            if n_fill > 0 {
+                let other_fixed: f32 = ws
+                    .iter()
+                    .enumerate()
+                    .filter(|(j, _)| !self.is_fill(*j) && *j != i)
+                    .map(|(_, w)| *w)
+                    .sum();
+                hi = hi.min(avail - n_fill as f32 * COL_MIN_W - other_fixed);
+            }
+        }
+        let w = (w0 + (x - x0)).clamp(COL_MIN_W, hi.max(COL_MIN_W));
+        if (w - self.at(i)).abs() >= 0.5 {
+            self.widths.update(|vs| {
+                if let Some(slot) = vs.get_mut(i) {
+                    *slot = w;
+                }
+            });
+            self.moved.set(true);
+        }
+    }
+
+    /// 松手（挂在页面根的 `on_press_up`）。
+    pub fn end_drag(self) {
+        self.drag.set(None);
+    }
+
+    /// 刚才是不是「拖了一下」？表头排序回调开头 `if cols.swallow() { return; }`。
+    pub fn swallow(self) -> bool {
+        let m = self.moved.get();
+        if m {
+            self.moved.set(false);
+        }
+        m
+    }
+
+    /// 文本数据格（定宽由行模板决定）：省略号 + `title` 全值（旧 `<td title={…}>`）。
+    pub fn cell(
+        self,
+        value: impl IntoReactive<SharedString> + Clone + 'static,
+        t: Td,
+    ) -> View {
+        let label = value.clone();
+        cell(value, t).tooltip(tip(text(label)))
+    }
+
+    /// 容器数据格（勾选框 / 按钮 / 进度条：自己有交互，不代加 tooltip）。
+    pub fn cell_box(self, inner: AnyElement, t: Td) -> View {
+        cell_box(inner, t)
+    }
+}
+
 /// 表格外壳（旧 `.table-frame`；`filled` = `.bt-tree` / `.tl-tree` 的白底版）。
 /// ⚠️ 圆角裁切在外壳，**滚动在调用方的 `scroll()` 里**（旧版是同一个元素既裁又滚，等价）。
 pub fn table_frame(filled: bool) -> View {
@@ -1048,6 +1320,8 @@ pub struct Head {
     bg: Option<AdaptiveColor>,
     tone: Tone,
     press: Option<Rc<dyn Fn()>>,
+    /// 旧 `<th title="…">`（排序列 = 「点击排序」；NSH 的 title 等价物就是 tooltip）
+    tip: Option<SharedString>,
 }
 
 impl Default for Head {
@@ -1062,6 +1336,7 @@ impl Default for Head {
             bg: None,
             tone: Tone::Secondary,
             press: None,
+            tip: None,
         }
     }
 }
@@ -1115,6 +1390,11 @@ impl Head {
         self.press = Some(Rc::new(on));
         self
     }
+    /// 旧 `<th title=…>`：悬停提示
+    pub fn tooltip(mut self, t: impl Into<SharedString>) -> Self {
+        self.tip = Some(t.into());
+        self
+    }
 
     fn apply(self, child: impl IntoElement) -> View {
         let Self {
@@ -1127,6 +1407,7 @@ impl Head {
             bg,
             tone: _,
             press,
+            tip: hint,
         } = self;
         let v = view()
             .flex_row()
@@ -1146,10 +1427,15 @@ impl Head {
             Some(c) => v.bg(move || c.clone()),
             None => v.bg(move || head_bg()),
         };
-        match press {
-            Some(f) => v.cursor_pointer().on_press(move || f()).child(child),
-            None => v.child(child),
-        }
+        let v = match press {
+            Some(f) => v.cursor_pointer().on_press(move || f()),
+            None => v,
+        };
+        let v = match hint {
+            Some(t) => v.tooltip(tip(text(t))),
+            None => v,
+        };
+        v.child(child)
     }
 }
 
@@ -1201,6 +1487,14 @@ impl Td {
     pub fn center() -> Self {
         Self {
             place: Place::Center,
+            ..Self::default()
+        }
+    }
+    /// 任意对齐、**不带** `tabular-nums`（与 `Head::at` 对称）：旧页只写 `text-align`、没挂
+    /// `.num` 类的列（如清单页「总经费」的 `<td style={{textAlign:"right"}}>`）。
+    pub fn at(place: Place) -> Self {
+        Self {
+            place,
             ..Self::default()
         }
     }

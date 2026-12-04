@@ -448,3 +448,17 @@ target 目录有并发锁（别的 agent 同时在跑时输出 `Blocking waiting
 - **按「进程名 + 启动时刻」找 webview 子进程是坑**：这台机常驻 30+ 个 `msedgewebview2.exe`（别的 app 的），时间窗一放宽就把别人家内存算进来了。
 - **所有样本必须在 `Stop-Process` 之前取完**：进程没了之后再读 `$pr.Handle` / `$pr.Threads` / `GetGuiResources` 会挂住脚本（我第一次就挂在这儿，且 app 没被杀干净，泄漏的实例又让下一轮启动直接 `DatabaseBusy` 崩）。
 - **清场**：两版都是「库被别的实例压着就 panic」（旧版 `src\lib.rs:823`），所以每轮开始先按镜像名 `Get-Process | Stop-Process`，并删 `-wal` / `-shm`。
+
+## 批次 D（表格统一成「支出管理表」形态：外观 + 列宽拖拽 · 2026-12-04）
+
+用户指示「表格形式都按支出管理表格统一一下」，选项确认 = **外观 + 列宽拖拽**、且**统一优先**（允许有意偏离旧逐页真值，须记录）。真值取自旧支出表：fluent.css L1542–1572 + `ExpenseManagementPage.tsx` L160–204 / L732–745 / L800–806。
+
+- **唯一实现 = `ui::Cols`**（`native/src/ui.rs`，块顶带真值注释）：`Cols::new(widths, fill)` / `with_fills(widths, fills 位图)` / `count` / `at` / `is_fill` / `tpl` / `row(cells,h)` / `flexed(i,view)` / `head(i,label,Head)` / `head_box(i,inner,Head)` / `cell(value,Td)` / `cell_box(inner,Td)` / `move_to(page_x)` / `end_drag` / `swallow`。常量 `COL_MIN_W=40` / `COL_MAX_W=600` / `COL_HANDLE_W=6`（旧 JS 同名常量），**列宽不持久化**（旧版也不）。覆盖 7 张表：经费页支出表 `ctl.xcols` + 预算树 `ctl.tcols`（三条 `1fr` → `with_fills(.., 0b1110)`）、清单、文档、成果、活动、设置页日志表。**未并入**（另一族真值）：预算编制树 `.bt-tree`、甘特左表 `.tl-tree`。
+- 把手 = 表头格 `relative()` 里的 `absolute().top(0).bottom(0).right(0).w(6).z_index(3).cursor(ColResize)` + `hover`/`active` = `accent().opacity(0.4)`（实测 `#EEEEEE` 上混出 `#8FBFE4`）。用 absolute 是刻意的：不吃布局宽 → 表头文字位置与无把手时**逐像素相同**（旧 CSS 同一手法）。
+- **move/up 监听必须挂页面根**（表头随列宽重渲染，挂子树会丢 responder 链）；旧版把手 `onClick` 的 `stopPropagation` 用 `swallow()` 等价（拖完那一下不触发排序，实测：拖后点表头，▲▼ 不动）。
+- 数据格一律 `Cols::cell(..)` = 省略号 + tooltip（旧支出表每格 `<td title=全值>`；其余 4 页旧版没有 title，属统一带来的增强，已记 README）。表头 `Head::tooltip("点击排序")` = 旧 `<th title>`。
+- **本轮最大新坑：NSH grid 的 `1fr` 不受最小宽约束**。成果/活动页定宽之和 930~940 逻辑 px、让位列被压到 ~70（旧页此时是横向溢出裁剪），且拖动可把让位列**压到 0**。试过行级 `.min_w(Σ列宽)` → **被 `.w_full()` 压过，完全无效**（实测行 min_w=1110 仍按 1010 布局）。正解 = `Cols::row()` 上 `on_layout` 实测行内宽存进 `avail`，`tpl()` 在有实测宽时**不再写 `1fr`、全部写 px 轨道**：放得下 → 定宽照抄 + 让位列均分剩余；放不下 → 定宽按比例回缩、让位列保底 `COL_MIN_W`（= 旧 fixed 表格「谁都不归零」的真值）；连保底都放不下 → 照配置宽排、右侧裁剪（= 旧版行为）。`move_to` 的上限同步叠一条 `实测宽 − Σ其它定宽 − 让位保底`（拖不出饿死让位列）。实测成果页让位列 401.7 / 活动页 392.0 逻辑 px，定宽列逐条与配置吻合。
+- `is_fill` 位图**不能**写 `1u8 << (i % 8)`：10 列表的第 9 列会回绕成 bit1 被误判让位（末列拿 `1fr`、没把手）。写 `i < 8 && ..`。
+- `Td` 想要「右对齐但不带 `tabular-nums`」（清单页「总经费」旧版只写 `textAlign:right`、没挂 `.num`）时**不能**命名 `Td::right()`：撞 `V` 构建器已有的 CSS `.right(px)` setter（E0599）→ 用 `Td::at(Place)`（与 `Head::at` 对称）。
+- **事故记录（第二次踩同一坑）**：补丁脚本 `io.open(P,'w')` 一旦在 `write()` 之前抛异常（这次是 `newline='\\n'` 转义写错 → `ValueError: illegal newline value`），源文件已被截成 **0 字节**。恢复法（本轮实走通）= `git checkout HEAD -- <file>` + 按 `LastWriteTime` 顺序重放该文件的 `.dsh-tmp\*.py` 补丁 + 手工补未落脚本的改动（本轮 = `is_fill` 的 `i<8`、`count()`、`Td::at`）。**规矩**：① 脚本末尾写文件前先 `assert` 全部锚点，再 `tmp` 落地后 `os.replace`；② `newline` 一律 `chr(10)` 或干脆不写；③ 每次跑完立刻看 `(Get-Item file).Length` 非零。
+- 验证工具增补：`rt-run.ps1` 新 `-Drags 'x,y,dx'`（`RTK.Drag` = SetCursorPos → LEFTDOWN → 12×MOVE(25ms) → LEFTUP）、`-Move 'x,y'`（`RTK.Hover` = SetCursorPos + 一次 `MOUSEEVENTF_MOVE`，纯 SetCursorPos 不生成 WM_MOUSEMOVE，app 不会进 hover 态）、`-Clicks2`（拖后再点，验 swallow）。分隔线探针 = `.dsh-tmp\d8-head.py <png> <y物理> [x0] [x1]`（弱对比：阈值放到 4，笔画宽度过滤文字）、表头灰带定位 = `.dsh-tmp\d7-band.py`。
