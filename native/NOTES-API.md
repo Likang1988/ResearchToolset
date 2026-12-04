@@ -438,3 +438,13 @@ target 目录有并发锁（别的 agent 同时在跑时输出 `Blocking waiting
 - **exe 改名安全**：库路径 = `current_exe()/../database/database.db`（`state.rs::resolve_default_db_path`，`cfg!(debug_assertions)` 才走源码根）→ 实测把 `research-toolset-shell.exe` 改名 `ResearchToolset.exe` 后，设置页「当前数据库」显示 `…\dist\portable\ResearchToolset\database\database.db` ✓，跑完 `last_db.txt` / `-wal` / `-shm` 都没生成（启动只读不写，包内库可原样分发）。
 - **瘦身实测（负结果，已写进 `native/Cargo.toml` 上方注释）**：`[profile.release] strip="symbols" + lto="thin"` → 45,288,448 → **45,701,120 B（反涨 0.4 MB）**，MSVC 目标上 strip 只削 COFF 符号、thin LTO 的重排又吃回去 → 维持出厂默认 profile，体积交给 zip。
 - **截图工具顺带修三件**（`.dsh-tmp\rt-run.ps1`）：① 新增 `-Exe <path>`（可打便携包）；② 截图前把窗口抬到最前并搬回主屏 (7,18)，`SetThreadExecutionState` + 光标原地抖动唤屏——**副屏息屏时 `CopyFromScreen` 会拍到整帧纯黑**（三页截图逐字节相同 = 症状）；③ 锁屏拦截：有 `LogonUI` 直接 `exit 3`（锁屏时拍到的是锁屏画报，同样逐字节相同，别当成「渲染没变」）。
+
+## 壳 vs Tauri 体积/开销实测方法（2026-12-04，含踩坑）
+
+- **脚本**：`.dsh-tmp\measure2.ps1`（静置 10 s + 切三页 + 再静置 10 s，出 13 个数）与 `.dsh-tmp\firstframe.ps1`（PrintWindow 探针，多轮取首帧）。两个都是 ASCII-only PS（CJK 注释会让 PS 5.1 按 ANSI 解码后**炸在解析期**，见批次 C3 的同类事故）。
+- **对照物取法**：`cmd /c git show main:portable/ResearchToolset/ResearchToolset.exe 1> .dsh-tmp\old-tauri\ResearchToolset.exe`（PS 管道会破坏二进制）；库同理。**测前把仓库 `database\database.db` 拷过去覆盖**，否则两版数据量不同，内存数不可比。
+- **首帧判据必须走 PrintWindow(PW_RENDERFULLCONTENT=2)**：`CopyFromScreen` 拍屏幕会被壁纸骗（照片壁纸天然上百色，实测把旧版首帧误判成 134 ms）；PrintWindow 打的是窗口自己的 surface，未绘制时只有 1~3 色。判据 = 400×300 网格（8 px 步长，上限 64 色）里 ≥40 种相异色。旧版首帧 624–676 ms、新壳 315–346 ms，各 3 轮一致。
+- **进程树必须走两级 CIM**：WebView2 是「主进程 → browser → renderer/GPU/utility」，只查直接子级会漏到只剩 1 个进程（旧版实测 179 MB，真值 458 MB）。写法：`Get-CimInstance Win32_Process -Filter "ParentProcessId=$root"`，再对每个子进程来一遍。**不要**不带 `-Filter` 全表扫——本机 600+ 进程时那样写会把脚本拖成 337 s CPU 空转且不返回。
+- **按「进程名 + 启动时刻」找 webview 子进程是坑**：这台机常驻 30+ 个 `msedgewebview2.exe`（别的 app 的），时间窗一放宽就把别人家内存算进来了。
+- **所有样本必须在 `Stop-Process` 之前取完**：进程没了之后再读 `$pr.Handle` / `$pr.Threads` / `GetGuiResources` 会挂住脚本（我第一次就挂在这儿，且 app 没被杀干净，泄漏的实例又让下一轮启动直接 `DatabaseBusy` 崩）。
+- **清场**：两版都是「库被别的实例压着就 panic」（旧版 `src\lib.rs:823`），所以每轮开始先按镜像名 `Get-Process | Stop-Process`，并删 `-wal` / `-shm`。

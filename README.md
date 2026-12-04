@@ -105,6 +105,30 @@ cargo test
 cargo run --example dump_project2_budget   # 导出示例项目预算
 ```
 
+## 与旧 Tauri 版对比：体积与运行开销（2026-12-04 实测）
+
+对照物 = `main` 分支里的旧便携包 `portable/ResearchToolset/ResearchToolset.exe`（Tauri 2 + WebView2 + React 构建产物），新物 = 本分支 `cargo build --release` 的 NSH 壳。同一台机器（Win11、175% 缩放、窗口 2551×2052）、同一份业务数据、各自读自己目录旁的 `database/database.db`；启动耗时用 `PrintWindow(PW_RENDERFULLCONTENT)` 探针（判据 = 客户区 400×300 网格里出现 ≥40 种相异颜色，避开壁纸与未绘制帧的假阳性），内存/CPU 按**进程树合计**（旧版会把 6 个 `msedgewebview2.exe` 一并计入）。
+
+| 指标 | NSH 壳（本分支 v0.2.0） | 旧 Tauri 便携版 |
+|---|---|---|
+| exe 体积 | **43.2 MiB**（45,288,448 B） | 22.0 MiB（23,054,336 B） |
+| zip 后 | **16.3 MiB**（连数据库与说明一起压） | 10.3 MiB（只压 exe） |
+| 外部运行时 | **无**（Direct2D/DirectWrite 是系统组件） | WebView2 Runtime：本机单版本 **1.1 GiB**（919 个文件）；Win10 精简版/LTSC 还得先装 |
+| 窗口出现 | 253–322 ms | 62–78 ms |
+| **首屏有内容** | **315–346 ms** | 624–676 ms |
+| 启动到首帧 CPU | 281–359 ms | 141–219 ms |
+| 进程数（静置 10 s） | **1** | 7（主进程 + 6 个 webview） |
+| 进程树工作集 | **92.5–94.2 MB** | 457.9–463.4 MB |
+| 进程树私有提交 | **98.4–99.9 MB** | 410.7–427.7 MB |
+| 线程 / 句柄（树） | 106 / 757 | 448–455 / 4,299–4,350 |
+| 静置 10 s 累计 CPU | **0.34–0.41 s** | 1.68–2.21 s |
+| 静置 15 s 增量 CPU | 0 ms | 0 ms |
+| 切三页（清单→经费→文档）后再静置 10 s | 92–99.8 MB（CPU +0.02~0.23 s） | 467.7–473 MB（CPU +0.04~0.16 s） |
+
+读法：**exe 单文件大一倍，运行开销小五倍**。旧版 exe 看着小，是因为它的界面内存几乎全部落在 webview 子进程里（主进程只占 48 MB，树合计 460 MB），而且它依赖系统里那套 1.1 GiB 的 WebView2；新版 exe 大出来的部分 = nsh 框架本体 + bundled SQLite + 主页横幅（`assets_home.rs` 一个文件就 1.2 MB data-URI），换来的是首屏快约一倍、常驻内存约 1/5、进程 7→1、启动 CPU 约 1/5。
+
+两条瘦身实测为负结果，别再做：`[profile.release] strip="symbols" + lto="thin"` → 45,288,448 → **45,701,120 B（反涨）**；砍 `nsh-platform-windows` 的 `emoji-picker/highlight/math/rich-editor/term/websocket` 六个 feature → 44,800,512 B（只省 0.47 MiB）。
+
 ## 已知差异与 TODO（相对旧 Tauri 版）
 
 - 表格家族边角回归 + 右键菜单收口（批次 C4）：经费页预算树父行底色改回旧三档（选中 `--row-selected-bg` > 总预算 `--total-row-bg` > 父行 `--header-bg`，此前两档是自创灰）、父行数值格补 `font-weight:600`、树标签格字号 13→12、执行率进度条轨道改 `--track-bg`、百分比字色改 `--text-secondary`、折叠箭头 hover 底 = 旧 `rgba(26,115,232,.1)`（**另一支蓝** #1a73e8）；清单页右键「复制」菜单转调 `ui::menu_backdrop`/`menu_at(Context)`/`menu_row`（旧 `.context-menu`：120 / 4 / 8 / 6·12 / 12），顺带修掉那页背板 `.inset(0)` 在 `overlay()` 里撑不开导致「点外面关不掉」的老问题。有意偏差：箭头 hover 的字色变蓝在 NSH 做不到（hover 样式改不了子文本）。
