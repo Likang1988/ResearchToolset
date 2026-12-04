@@ -389,6 +389,15 @@ target 目录有并发锁（别的 agent 同时在跑时输出 `Blocking waiting
 - **验证**：`cargo build` 通过（仍只有 progress.rs 那 5 条既有 dead-code）；实拍 `.dsh-tmp\c1f-tree-crop.png`（预算树：表头 #EEE + 列间竖线 + 500 字重 + 总预算/年度两行的分隔线都在）。斑马那一条**只做了代码级核对**（截图区在折叠线以下，没抓到位置），C4 补拍。
 - **留给 C4 的经费页尾巴**：`--total-row-bg`（总预算行未选中时该用 #e8eef5，现在被 `row_selected()` 一档盖住）、`.tree-parent td` 的**上下边线 + 600 字重**、进度条槽 `--track-bg`（现在用 `theme().muted`，`ui::track_bg()` 已备好没人用）、`.tree-toggle:hover` 的 `rgba(26,115,232,.1)` + accent 字色。
 
+## 批次 C2（勾选框 / 单选收口成一支 · 2026-12-04）
+
+- **前提**：旧版这两样全是**浏览器原生控件**（fluent.css 里 `input[type=checkbox]` / `input[type=radio]` / `.checkbox` / `.checkmark` / `:checked` / `:indeterminate` / `accent-color` 全部未找到，只有 `.export-check` 规定了标签排布 + `cursor:pointer`）→ **没有旧皮可抄**，只能定一支全站统一。此前 5 页各自手绘的分歧：18×18 与 16×16 两尺寸、r3 与 r4 两圆角、未选底 `theme().background` / `theme().card` / `theme().input` 三种、勾的字号 11 与 12、progress 干脆不画勾。
+- **定版**：`ui::check_box` = 16×16、radius `FIELD_RADIUS`(4)、1px `--border`、未选 `field_bg()`（= 旧 `--surface`）、选中 `accent()` + ✓ 12px `accent_foreground()`、`cursor_pointer` + `flex_shrink_0`；`ui::check_box_mix` 多一个 `mixed` 参（半选 = accent 底 + `−`，补上原生框本来自带、手绘版一直缺的那一态）；`ui::radio` = 16×16、radius 999、未选 `--border`+`field_bg()`（此前 3 页用 `theme().input` = NSH neutral 中灰 #A3A3A3，是批次 A 记过的坑的残留）、选中 accent 描边 + 内点 8px、`cursor_pointer`（清单页此前缺）。
+- **接线**：活动 / 成果 / 文档 / 经费 四页的局部 `check_box`、经费与清单两页的局部 `radio` 全部改成**同名转调**（签名保留 → 调用点零改动）；`nsh_base::button` 在三页的导入随之退休。**不动的两处**：甘特左表里的 checkbox（gantt.css `.taskEditRow input[type=checkbox]{transform:scale(.7);15×15}` 是另一族真值）、设置页的 `nsh_base::radio()` 组件（它带 radio_group 键盘语义，只把未选描边换成 `--border` 的等价皮另议）。
+- 半选**已具备但没有接线**：旧版 4 处「全选」都只看全不（部分选中时显示未选），照旧保持一致；哪天要补，把 `check_box` 换成 `check_box_mix` 即可。
+- ✅ 实拍 `.dsh-tmp\c2-out-crop.png`（2× 放大）：勾 = #0078D4 底 + 白 ✓、未勾 = 白底 1px 灰边、圆角 4；表头全选格在两行里选其一时仍显示未选（与旧版一致）。
+- ⚠️ 过程坑（已修）：批量转调用「切片替换函数体」时，`s.index("{\n")` 拿到的索引**不含** `{` 本身，六个函数的签名都掉了左花括号；`fund` 的 check_box 因为新体第一行是 `let c = …`，跨行正则把 let 行吞进了参数组。教训：**改函数体就用「整段替换 + 断言原文」而不是切片边界**。
+
 ## 批次 C1（表格外壳 / 表头 / 数据格 / 空态收口 · 2026-12-04）
 调研全文 = `.dsh-tmp\batchC-survey.md`（534 行，四部分：旧 CSS 真值 / 旧 tsx 用法映射 / 新版各页现值 / 对照与裁决）。第一批只动表格皮。
 

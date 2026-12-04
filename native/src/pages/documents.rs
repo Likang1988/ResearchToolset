@@ -157,22 +157,7 @@ fn enum_select(
 
 /// 自绘复选框（勾选列/全选列共用）。
 fn check_box(on: bool, on_press: impl Fn() + 'static) -> impl IntoElement {
-    view()
-        .w(px(16.0))
-        .min_w(px(16.0))
-        .h(px(16.0))
-        .items_center()
-        .justify_center()
-        .rounded(px(crate::ui::FIELD_RADIUS))
-        .border(px(1.0))
-        .border_color(move || theme().input)
-        .bg(move || if on { crate::ui::accent() } else { theme().background })
-        .on_press(on_press)
-        .child(on.then(|| {
-            text("✓")
-                .text_size(px(12.0))
-                .text_color(move || crate::ui::accent_foreground())
-        }))
+    crate::ui::check_box(move || on, on_press)
 }
 
 /// 勾选切换。

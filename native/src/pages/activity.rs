@@ -31,7 +31,7 @@
 use std::path::{Path, PathBuf};
 
 use chrono::Local;
-use nsh_base::{alert_dialog, button, input, select, theme, SelectItem, SelectValue};
+use nsh_base::{alert_dialog, input, select, theme, SelectItem, SelectValue};
 use nsh_core::canvas::LineCap;
 use nsh_core::file_dialog::{FileFilter, OpenDialog, SaveDialog};
 use nsh_core::prelude::*;
@@ -327,35 +327,7 @@ struct AttAsk {
 
 /// 自绘勾选框（旧 `input[type=checkbox]` 16px）。
 fn check_box(checked: impl Fn() -> bool + Clone + 'static, on_toggle: impl Fn() + 'static) -> AnyElement {
-    button()
-        .w(px(16.0))
-        .h(px(16.0))
-        .flex_shrink_0()
-        .flex_row()
-        .items_center()
-        .justify_center()
-        .rounded(px(3.0))
-        .border(px(1.0))
-        .border_color(move || theme().border)
-        .cursor_pointer()
-        .bg({
-            let checked = checked.clone();
-            move || {
-                if checked() {
-                    adaptive(0x0078D4, 0x4CC2FF)
-                } else {
-                    theme().card
-                }
-            }
-        })
-        .on_press(move || on_toggle())
-        .child({
-            let checked = checked;
-            text(move || if checked() { "✓" } else { "" })
-                .text_size(px(11.0))
-                .text_color(move || crate::ui::accent_foreground())
-        })
-        .into_element()
+    crate::ui::check_box(checked, on_toggle)
 }
 
 /// 受控文本框（旧 `.form-group input` / `.expense-filter input`）。

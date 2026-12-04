@@ -23,7 +23,7 @@
 use std::path::{Path, PathBuf};
 
 use chrono::Local;
-use nsh_base::{alert_dialog, button, input, select, theme, SelectItem, SelectValue};
+use nsh_base::{alert_dialog, input, select, theme, SelectItem, SelectValue};
 use nsh_core::file_dialog::{FileFilter, OpenDialog, SaveDialog};
 use nsh_core::prelude::*;
 use research_toolset_core::attachments::{AttachmentContext, AttachmentKind};
@@ -557,35 +557,7 @@ fn check_box(
     checked: impl Fn() -> bool + Clone + 'static,
     on_toggle: impl Fn() + 'static,
 ) -> AnyElement {
-    button()
-        .w(px(18.0))
-        .h(px(18.0))
-        .flex_shrink_0()
-        .flex_row()
-        .items_center()
-        .justify_center()
-        .rounded(px(crate::ui::FIELD_RADIUS))
-        .border(px(1.0))
-        .border_color(move || theme().border)
-        .cursor_pointer()
-        .bg({
-            let checked = checked.clone();
-            move || {
-                if checked() {
-                    crate::ui::accent()
-                } else {
-                    theme().background
-                }
-            }
-        })
-        .on_press(move || on_toggle())
-        .child({
-            let checked = checked;
-            text(move || if checked() { "✓" } else { "" })
-                .text_size(px(12.0))
-                .text_color(move || crate::ui::accent_foreground())
-        })
-        .into_element()
+    crate::ui::check_box(checked, on_toggle)
 }
 
 // ─────────────────── 表格皮（旧 `.table-frame` + `.data-table`） ───────────────────

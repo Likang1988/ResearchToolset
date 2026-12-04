@@ -412,33 +412,10 @@ fn tbtn(
 
 /// 单选圆点（reactive checked）。
 fn radio(ctl: Ctl, id: i64) -> impl IntoElement {
-    view()
-        .size(px(16.0))
-        .flex_row()
-        .items_center()
-        .justify_center()
-        .rounded(px(999.0))
-        .border(px(1.0))
-        .border_color(move || {
-            if ctl.selected.get() == id {
-                crate::ui::accent()
-            } else {
-                theme().input
-            }
-        })
-        .child(dynamic(move || {
-            if ctl.selected.get() == id {
-                Some(
-                    view()
-                        .size(px(8.0))
-                        .rounded(px(999.0))
-                        .bg(move || crate::ui::accent())
-                        .into_element(),
-                )
-            } else {
-                None
-            }
-        }))
+    crate::ui::radio(
+        move || ctl.selected.get() == id,
+        move || ctl.selected.set(id),
+    )
 }
 
 // ───────────────────────────── 页面 ─────────────────────────────

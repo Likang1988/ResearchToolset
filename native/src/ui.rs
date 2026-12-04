@@ -1264,3 +1264,96 @@ pub fn empty_row(msg: impl IntoReactive<SharedString> + 'static) -> View {
                 .text_color(move || ink_muted()),
         )
 }
+
+/// 勾选框（全站唯一实现）。旧版 = 浏览器原生框、CSS 零声明 → 皮由本版统一自绘：
+/// 16×16、radius `FIELD_RADIUS`(4)、1px `--border`、未选 `field_bg()`、选中 `accent()` + ✓ 12px `accent_foreground()`。
+/// ⚠️ 不要退回 18×18 / `theme().background` / `theme().card` / `theme().input`（那四种正是此前 5 页各自手绘的分歧点）。
+pub fn check_box(checked: impl Fn() -> bool + Clone + 'static, on_toggle: impl Fn() + 'static) -> AnyElement {
+    check_box_mix(checked, || false, on_toggle)
+}
+
+/// 带**半选**的勾选框（旧版全选格靠原生 `indeterminate`：部分选中时显示横杠，此前手绘版一直缺）。
+/// `mixed` 为真且未全选 → 横杠 + accent 底；真选中 → ✓。
+pub fn check_box_mix(
+    checked: impl Fn() -> bool + Clone + 'static,
+    mixed: impl Fn() -> bool + Clone + 'static,
+    on_toggle: impl Fn() + 'static,
+) -> AnyElement {
+    button()
+        .size(px(16.0))
+        .flex_shrink_0()
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .rounded(px(FIELD_RADIUS))
+        .border(px(1.0))
+        .border_color(move || theme().border)
+        .cursor_pointer()
+        .bg({
+            let checked = checked.clone();
+            let mixed = mixed.clone();
+            move || {
+                if checked() || mixed() {
+                    accent()
+                } else {
+                    field_bg()
+                }
+            }
+        })
+        .on_press(move || on_toggle())
+        .child({
+            let checked = checked.clone();
+            let mixed = mixed;
+            text(move || {
+                if checked() {
+                    "✓"
+                } else if mixed() {
+                    "−"
+                } else {
+                    ""
+                }
+            })
+            .text_size(px(12.0))
+            .text_color(move || accent_foreground())
+        })
+        .into_element()
+}
+
+/// 单选圆点（全站唯一实现；旧版同样是原生控件无 CSS）。16×16、radius 999、
+/// 未选 1px `--border` + `field_bg()`，选中 accent 描边 + 内点 8px accent。
+pub fn radio(on: impl Fn() -> bool + Clone + 'static, pick: impl Fn() + 'static) -> AnyElement {
+    view()
+        .size(px(16.0))
+        .flex_shrink_0()
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .rounded(px(999.0))
+        .border(px(1.0))
+        .border_color({
+            let on = on.clone();
+            move || {
+                if on() {
+                    accent()
+                } else {
+                    theme().border
+                }
+            }
+        })
+        .bg(move || field_bg())
+        .cursor_pointer()
+        .on_press(move || pick())
+        .child(dynamic({
+            let on = on.clone();
+            move || {
+                on().then(|| {
+                    view()
+                        .size(px(8.0))
+                        .rounded(px(999.0))
+                        .bg(move || accent())
+                        .into_element()
+                })
+            }
+        }))
+        .into_element()
+}

@@ -23,7 +23,7 @@
 //!
 //! 已知偏离旧页：支出表「凭证附件」列旧版可拖分隔线改宽，这里固定 80px。
 
-use nsh_base::{alert_dialog, button, input, select, theme, SelectItem, SelectValue};
+use nsh_base::{alert_dialog, input, select, theme, SelectItem, SelectValue};
 use nsh_core::canvas::{CanvasTextAlign, CanvasTextBaseline};
 use nsh_core::file_dialog::{FileFilter, OpenDialog, SaveDialog};
 use nsh_core::prelude::*;
@@ -657,81 +657,13 @@ fn icon_btn(
 
 /// 自绘勾选框（NSH 无图标资源，勾选态由闭包给）。
 fn check_box(checked: impl Fn() -> bool + Clone + 'static, on_toggle: impl Fn(bool) + 'static) -> AnyElement {
-    button()
-        .w(px(18.0))
-        .h(px(18.0))
-        .flex_shrink_0()
-        .flex_row()
-        .items_center()
-        .justify_center()
-        .rounded(px(crate::ui::FIELD_RADIUS))
-        .border(px(1.0))
-        .border_color(move || theme().border)
-        .cursor_pointer()
-        .bg({
-            let checked = checked.clone();
-            move || {
-                if checked() {
-                    crate::ui::accent()
-                } else {
-                    theme().background
-                }
-            }
-        })
-        .on_press({
-            let checked = checked.clone();
-            move || on_toggle(!checked())
-        })
-        .child({
-            let checked = checked;
-            text(move || if checked() { "✓" } else { "" })
-                .text_size(px(12.0))
-                .text_color(move || crate::ui::accent_foreground())
-        })
-        .into_element()
+    let c = checked.clone();
+    crate::ui::check_box(checked, move || on_toggle(!c()))
 }
 
 /// 单选圆点（导出预算弹窗用）。
 fn radio(on: impl Fn() -> bool + Clone + 'static, pick: impl Fn() + 'static) -> AnyElement {
-    view()
-        .w(px(16.0))
-        .h(px(16.0))
-        .flex_shrink_0()
-        .flex_row()
-        .items_center()
-        .justify_center()
-        .rounded(px(999.0))
-        .border(px(1.0))
-        .border_color({
-            let on = on.clone();
-            move || {
-                if on() {
-                    crate::ui::accent()
-                } else {
-                    theme().input
-                }
-            }
-        })
-        .cursor_pointer()
-        .on_press(move || pick())
-        .child(dynamic({
-            let on = on.clone();
-            move || {
-                if on() {
-                    Some(
-                        view()
-                            .w(px(8.0))
-                            .h(px(8.0))
-                            .rounded(px(999.0))
-                            .bg(move || crate::ui::accent())
-                            .into_element(),
-                    )
-                } else {
-                    None
-                }
-            }
-        }))
-        .into_element()
+    crate::ui::radio(on, pick)
 }
 
 /// 受控文本框（表单字段；decimal = 数字键盘）。
