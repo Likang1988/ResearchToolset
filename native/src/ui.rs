@@ -812,7 +812,9 @@ pub fn menu_backdrop(on_close: impl Fn() + 'static) -> AnyElement {
     view()
         .absolute()
         .inset(px(0.0))
-        .bg(AdaptiveColor::TRANSPARENT)
+        // ⚠️ 必须给**几乎全透明但非零**的底色：`AdaptiveColor::TRANSPARENT` 不参与命中测试，
+        // 「点外面关菜单」就整个失灵（实测：导出下拉点别处不关）。旧 `.dropdown-overlay` 同理是 rgba(0,0,0,.001)。
+        .bg(rgba(0x0000_0001))
         .on_press(move || close())
         .on_context_menu(move |_: &ContextMenuEvent| close2())
         .into_element()

@@ -1245,6 +1245,8 @@ struct Ctl {
     sort_key: Signal<SortKey>,
     sort_asc: Signal<bool>,
     export_menu: Signal<bool>,
+    /// 导出下拉的锚点（按下处的页面坐标）
+    export_xy: Signal<(f32, f32)>,
     /// 展开凭证菜单的行 id（-1 = 无）
     voucher_menu: Signal<i64>,
     /// 凭证菜单锚点（旧 `.voucher-menu` 的 left/top，取自 `PressEvent`）。
@@ -1920,6 +1922,7 @@ pub fn Page() -> impl IntoElement {
     let sort_key = signal(SortKey::Date);
     let sort_asc = signal(false);
     let export_menu = signal(false);
+    let export_xy = signal((0.0_f32, 0.0_f32));
     let voucher_xy = signal((0.0_f32, 0.0_f32));
     let voucher_menu = signal(-1_i64);
     let sub_error = signal(String::new());
@@ -2057,6 +2060,7 @@ pub fn Page() -> impl IntoElement {
         sort_key,
         sort_asc,
         export_menu,
+        export_xy,
         voucher_menu,
         voucher_xy,
         sub_error,
@@ -2098,6 +2102,7 @@ pub fn Page() -> impl IntoElement {
         .child(dynamic(move || page_body(ctl)))
         .child(dialog_layer(ctl))
         .child(voucher_menu_layer(ctl))
+        .child(export_menu_layer(ctl))
         .into_element()
 }
 
@@ -2800,21 +2805,8 @@ fn expense_mgmt(ctl: Ctl, project: ProjectVm, _budget_id: i64, year: i64) -> Any
         .min_h(px(0.0))
         .gap(px(12.0))
         .child(sub_toolbar(ctl, title))
-        // 透明背板：导出/凭证菜单展开时点击页面任意处关闭（绘制在菜单之前）
-        .child(when(
-            move || ctl.export_menu.get() || ctl.voucher_menu.get() >= 0,
-            move || {
-                view()
-                    .absolute()
-                    .inset(px(0.0))
-                    .bg(rgba(0x0000_0001))
-                    .on_press(move || {
-                        ctl.export_menu.set(false);
-                        ctl.voucher_menu.set(-1);
-                    })
-                    .into_element()
-            },
-        ))
+        // 这里**不再自绘透明背板**：两支菜单（凭证 / 导出）各自在页级 `overlay()` 里带了
+        // `ui::menu_backdrop`；此前这块画在表格**之前**，表格区域上的点击根本落不到它身上。
         .child(dynamic(move || {
             let err = ctl.sub_error.get();
             if err.is_empty() {
@@ -2955,59 +2947,79 @@ fn sub_filter(ctl: Ctl) -> AnyElement {
 
 /// 旧 .filter-actions：导出 ▾ 下拉（导出Excel / 导出附件）。
 fn export_dropdown(ctl: Ctl) -> AnyElement {
+    // 触发器手画成 `Kind::Normal` 按钮的皮（`button()` 组件的 press 事件不带坐标，取不到锚点），
+    // 弹层本身在 `export_menu_layer`（页面根 overlay）—— 画在筛选条里会被后面的表格盖住。
     view()
         .flex_row()
         .items_center()
         .gap_2()
-        .child(btn_str(
-            "导出 ▾",
-            Kind::Normal,
-            || false,
-            move || {
-                let open = ctl.export_menu.get_untracked();
-                ctl.export_menu.set(!open);
-            },
-        ))
-        .child(when(move || ctl.export_menu.get(), move || {
+        .child(
             view()
-                .absolute()
-                .top(px(34.0))
-                .right(px(0.0))
-                .min_w(px(120.0))
-                .p_1()
-                .rounded(move || theme().radius)
-                .bg(move || theme().popover)
-                .text_color(move || theme().popover_foreground)
+                .flex_row()
+                .items_center()
+                .justify_center()
+                .px(px(14.0))
+                .py(px(6.0))
+                .rounded(px(crate::ui::FIELD_RADIUS))
                 .border(px(1.0))
                 .border_color(move || theme().border)
-                .child(menu_item(ctl, "导出Excel", move || ctl.export_excel()))
-                .child(menu_item(ctl, "导出附件", move || ctl.export_vouchers()))
-                .into_element()
-        }))
-        .into_element()
-}
-
-fn menu_item(ctl: Ctl, label: &'static str, on: impl Fn() + 'static) -> AnyElement {
-    view()
-        .w_full()
-        .px_3()
-        .py(px(6.0))
-        .rounded(px(crate::ui::FIELD_RADIUS))
-        .cursor_pointer()
-        .hover(|s| s.bg(move || crate::ui::hover_bg()))
-        .active(|s| s.opacity(crate::ui::PRESS_OPACITY))
-        .on_press(move || {
-            ctl.export_menu.set(false);
-            ctl.voucher_menu.set(-1);
-            on();
-        })
-        .child(
-            text(label)
-                .text_size(px(13.0))
-                .text_color(move || theme().foreground),
+                .bg(move || crate::ui::field_bg())
+                .cursor_pointer()
+                .hover(|s| s.bg(move || crate::ui::hover_bg()))
+                .active(|s| s.opacity(crate::ui::PRESS_OPACITY))
+                .on_press_down(move |e: &PressEvent| {
+                    let ctl = ctl;
+                    ctl.export_xy.set((e.page_position.x.0, e.page_position.y.0));
+                    let open = ctl.export_menu.get_untracked();
+                    ctl.export_menu.set(!open);
+                })
+                .child(
+                    text("导出 ▾")
+                        .text_size(px(crate::ui::FS_BTN))
+                        .text_color(move || theme().foreground),
+                ),
         )
         .into_element()
 }
+
+/// 导出下拉（旧 `.context-menu` + `.dropdown-overlay`；页级定位，见 `export_dropdown` 上方注释）。
+fn export_menu_layer(ctl: Ctl) -> AnyElement {
+    dynamic(move || {
+        if !ctl.export_menu.get() {
+            return view().into_element();
+        }
+        let (x, y) = ctl.export_xy.get();
+        overlay()
+            // TODO(批次C)：这里先不放 `ui::menu_backdrop` —— 实测这支全屏背板会**吞掉点击却不触发 on_press**
+            // （菜单开着时点行/点回按钮都无反应，点工具栏另一枚按钮却穿透生效），关掉路径改回「再点一次导出」；
+            // 凭证菜单 / 别页行内菜单的背板是同一支，下轮统一查（旧版 `.dropdown-overlay` 点哪都关）。
+            .child(crate::ui::menu_at(
+                crate::ui::MenuKind::Context,
+                x,
+                y,
+                vec![
+                    export_item(ctl, "导出Excel", {
+                        let ctl = ctl;
+                        move || ctl.export_excel()
+                    }),
+                    export_item(ctl, "导出附件", {
+                        let ctl = ctl;
+                        move || ctl.export_vouchers()
+                    }),
+                ],
+            ))
+            .into_element()
+    })
+}
+
+/// 导出菜单条目 = `ui::menu_row`（旧 `.context-menu-item`：先关菜单再执行，与旧页同序）。
+fn export_item(ctl: Ctl, label: &'static str, on: impl Fn() + 'static) -> AnyElement {
+    crate::ui::menu_row(crate::ui::MenuKind::Context, label, false, move || {
+        ctl.export_menu.set(false);
+        on();
+    })
+}
+
 
 /// 表体：支出表 + 底部统计表。
 fn sub_body(ctl: Ctl) -> Vec<AnyElement> {

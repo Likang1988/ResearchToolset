@@ -367,8 +367,15 @@ target 目录有并发锁（别的 agent 同时在跑时输出 `Blocking waiting
 - ✅ **实拍 4 页（回车 → 红条，且不写库）**：成果「成果名称不能为空」、活动「活动名称不能为空」、文档「文档名称不能为空」、经费支出「开支内容不能为空」（`b6c-{out,act,doc,fund}-enter.png`）。新工具 `.dsh-tmp\rt-key.ps1`：点 N 下 → 抓图 → `SendInput` 发 `VK_RETURN` → 再抓图。**坑**：INPUT 联合体的 `cbSize` 必须用 `Marshal.SizeOf(typeof(INPUT))`（40），按 `8 + sizeof(KEYBDINPUT)`（=32）算会让 `SendInput` 连点击一起失败。经费预算框没点回车——那里一次成功提交就会真建一行预算，属同一 `.on_submit` 机制，仅编译期核对。
 - ✅ **回归**：文档新增框改动前后（`b4-docs-form.png` vs `b6c-doc-form.png`）差 **0.111%，bbox 134×50 全在「添加文档」按钮 hover 态**，弹窗内部差异 0 像素。
 
-## 批次 C1（表格外壳 / 表头 / 数据格 / 空态收口 · 2026-12-04）
+## 修补：支出页「导出 ▾」下拉被表格盖住（2026-12-04，用户报）
 
+- **因**：弹层画在筛选条内部（`.absolute()` + `top:34`），而表格外壳是它**后面的兄弟**；NSH 没有 CSS 的 z-index 上下文，后来的画在上面 → 菜单上半截被表头盖住。旧版靠 `.filter-actions{position:relative}` + `.context-menu{position:absolute;top:calc(100%+4px);right:0}` + `.dropdown-overlay` 遮罩，在浏览器里能压在表格上。
+- **解**：与批次 B5 同法——弹层搬到**页面根的 `overlay()`**（新 `export_menu_layer`，挂在 `voucher_menu_layer` 之后），条目转 `ui::menu_row(MenuKind::Context)`，触发器手画成 `Kind::Normal` 皮（`button()` 组件事件不带坐标，取不到锚点）。✅ 实拍 `.dsh-tmp\fix-export-open2-crop.png`：导出Excel / 导出附件 完整浮在表头与行之上，不再被裁。
+- ⚠️ **顺手删了支出页自己那块透明背板**（原 2808–2822）：它画在表格**之前**，表格区上的点击落不到它身上 = 死代码。
+- 🐛 **遗留（下轮查）**：`ui::menu_backdrop` 这支全屏背板**吞点击但不触发 `on_press`** —— 菜单开着时点行、点回按钮都无反应，点工具栏另一枚按钮却穿透生效。所有页级菜单（凭证 / 导出 / 成果 / 活动）共用这一支，所以「点外面关闭」目前全线不可用；本轮先把导出层的背板摘掉（关法 = 再点一次「导出 ▾」，但菜单正好盖在按钮上时会点不到按钮 —— 锚点取的是按下点，旧版是按钮右下对齐）。候选原因：`.on_press` 在 overlay 子树上不派发 / 需换 `on_press_down` / overlay 覆盖区不是整窗。
+- 另：`ui::menu_backdrop` 底色从 `AdaptiveColor::TRANSPARENT` 改成 `rgba(0,0,0,0.004)`（`rgba(0x0000_0001)`）—— 全透明不参与命中测试；支出页原来那块背板用的就是这个值。
+
+## 批次 C1（表格外壳 / 表头 / 数据格 / 空态收口 · 2026-12-04）
 调研全文 = `.dsh-tmp\batchC-survey.md`（534 行，四部分：旧 CSS 真值 / 旧 tsx 用法映射 / 新版各页现值 / 对照与裁决）。第一批只动表格皮。
 
 - **旧版三条全局事实（决定方向）**：① fluent.css **没有任何元素级 `table/th/td` 规则**，一切在 `.data-table` 家族 + 页面局部类；② 表格外壳旧版就有 **5 套**（`.table-frame` 无底 / `.bt-tree` `.tl-tree` 白底 / `.help-log-wrap` **无框** / `.expense-stats` 外壳即表格）；③ 旧版**完全没有**勾选/单选样式（浏览器原生框），也没有 `.badge/.tag/.pill`。
