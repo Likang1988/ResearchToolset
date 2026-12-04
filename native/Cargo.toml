@@ -8,6 +8,10 @@ description = "科研工具集 ResearchToolset —— Native Shell (NSH) 重构�
 # 独立 workspace，不与 core/src-tauri 联动
 [workspace]
 
+# ⚠️ 发布档不加瘦身：实测 `[profile.release] strip="symbols" + lto="thin"` 反而 45,288,448 → 45,701,120 B
+# （MSVC 目标上 strip 只削 COFF 符号表，thin LTO 的重排把这省下的又吃回去还倒贴），
+# 所以维持出厂默认 profile；体积走 zip 压（见 README「打包便携版」）。
+
 [lib]
 name = "research_toolset_shell"
 

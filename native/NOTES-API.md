@@ -419,7 +419,7 @@ target 目录有并发锁（别的 agent 同时在跑时输出 `Blocking waiting
 - **按钮 kind 归位**：成果 3 枚（重置筛选 / 导出信息 / 导出附件）、设置 2 枚（重置 / 清理旧日志）`Kind::Normal`→`Kind::Filter`；文档 3 枚 `ui::ghost_button`→`ui::btn_str(.., ui::Kind::Filter, ..)`；经费「重置」同上；活动本就是 Filter。**弹性垫开**（旧 `.filter-actions{margin-left:auto}`）各页此前已用 `view().flex_1()` ✓ 保留。
 - **有意保留**：条内标签字号 13（旧 `.expense-filter{font-size:13px}` 的标签继承值，各页 `sub_label`/`label_text` = 13 ✓）；条内控件圆角 4（批次 A 已记的偏离：旧条内写 8，现与全站控件取平）。
 - **条内标签色**：旧 `.expense-filter label{color:var(--text-secondary)}`；五页的 `sub_label` / `label_text` 此前都写 `theme().muted_foreground`（NSH neutral = #737373，比 `--text-secondary` #555 淡一档）→ 改 `ui::ink_secondary()`（C1 已备的 `--text-secondary` 真值）。标签字号 13 不动（旧 `.expense-filter{font-size:13px}`）。
-- ⚠️ **实拍未做**：本机 08:20 起处于锁屏（`LogonUI`/`LockApp` 在跑），`CopyFromScreen` 只会拍到锁屏画报（五页截图逐字节相同 = 铁证）。已在 `.dsh-tmp\rt-run.ps1` 加锁屏拦截（锁屏直接 `exit 3`），并顺手修了两件：截图像素全黑/全锁屏时先 `SetWindowPos` 把窗口抬回主屏 (7,18) + `SetThreadExecutionState` 唤屏。**待解锁后补拍**：五页筛选条各一张（预期变化 = 文档页出现容器、五页底色一致 #f5f5f5、经费条内控件矮 2px）。
+- ✅ **实拍补拍（2026-12-04 下午，用便携包里的 release exe 拍的，顺带验包）**：`.dsh-tmp\pk-projects.png` / `pk-documents.png` / `pk-outcomes.png` / `pk-settings.png`，条裁剪 `pk-proj-mid.png`（清单：条 = 浅灰底 + 1px 框 + gap 6，标签 13px --text-secondary，`重置筛选` 是 --bg 底的 Filter 档）、`pk-docs-mid2.png`（**文档页这条本轮才出现**：关键词框 + `类型:` + 全部类型 + 重置筛选，右侧导出两枚被裁）。五页条底色肉眼一致（= 页底 --bg，靠 1px 边框区分，旧版同款观感）。
 - 构建：`cargo build` 通过（仍只有 progress.rs 5 条既有 dead-code 警告）。
 
 ## 批次 C4（表格家族的边角回归 + 清单右键菜单收口 · 2026-12-04）
@@ -428,5 +428,13 @@ target 目录有并发锁（别的 agent 同时在跑时输出 `Blocking waiting
 - **折叠箭头**：`.tree-toggle{background:transparent;color:var(--text-secondary)}` + `:hover{background:rgba(26,115,232,.1);color:var(--accent)}`。hover 底色新增 `ui::tree_toggle_hover()`（**另一支蓝** #1a73e8 @10%，不是 `--accent` #0078d4）；**hover 的字色变蓝做不到**（同 C1 的 `th.sortable` 限制：hover 样式改不了子文本）→ 字色常显 `--text-secondary`，已记为有意偏差。
 - **清单页右键「复制」菜单收口**：旧版就是 `.context-menu` + `.context-menu-item`（min-w 120 / 内衬 4 / 圆角 8 / 条目 6·12 / 字号 12）→ 改转调 `ui::menu_backdrop` + `ui::menu_at(MenuKind::Context)` + `ui::menu_row`。此前手抄版本三处偏：底 `theme().popover`（neutral #FFF，非 `--surface`）、无 `shadow`、字号 13、内衬 `px_3 py_2`；**并且背板用 `.inset(px(0.0))` 在 `overlay()` 里撑不开 = 零面积**（正是「点外面关菜单」那次结案记过的坑，这页当时没一起修）→ 换 `menu_backdrop` 后顺带修好。`nsh_base::button` 导入随之退休。
 - **未动**：设置页主题单选仍是 `nsh_base::radio()` 组件（旧版 = 浏览器原生 `<input type=radio>`，NSH 原生组件就是最贴近的等价物，含键盘语义；C2 已记「另议」）。
-- ⚠️ 实拍仍欠（锁屏）：预算树三档底色、进度条槽、箭头 hover、清单右键菜单（含点外面关闭）、支出表斑马向。解锁后一次补拍。
+- ✅ **实拍补拍（同上，便携包内 release exe）**：`.dsh-tmp\pk-fund2.png` + 裁剪 `pk-fund2-left.png`（**总预算行 = #F5F5F5 偏蓝的浅档 vs 2024年度行 = #EEE 灰档，两档分开**，此前是同一支 muted；父行三枚数值加粗 ✓；进度条槽浅灰 + 绿条 ✓）、`.dsh-tmp\pk-exp.png`（进支出管理）斑马向**像素探针**：汇总表首行（预算）= `#F7F7F7`、次行（支出）= `#F5F5F5`（透明露页底）= 与旧 `nth-child(odd)` 一致 ✓（`.dsh-tmp\zebra.py` / `hist.py` 可复跑）。清单右键菜单那条**只做了代码级核对**（转调一支 + 背板换 `menu_backdrop`），未截菜单画面。
 
+
+## 打包便携版（v0.2.0 · 2026-12-04 下午）
+
+- **产物**：`dist/portable/ResearchToolset/`（`ResearchToolset.exe` + `database/database.db` + `便携版说明.txt`）+ `dist/ResearchToolset-v0.2.0-portable-win-x64.zip`（17,099,675 B；exe 45,288,448 B → DEFLATE 9 压到 ~17 MB）。脚本 = 仓库根 `pack-portable.py`（版本从 `native/Cargo.toml` 读，路径按脚本位置解析，可复跑）。
+- **`nsh build --release` 不产 exe**：纯 Rust 工程（`nsh.json` 有 `root` 无 `entry`）只落 `.nsh/out/app.json`（35 B，`{"id":…}`），CLI 自己说「no bundle: its runners mount the root」→ 便携版必须 `cargo build --release`。`nsh package --target windows` 那条路是给 TSX/bundle 工程用的（拿预造运行时套壳），本工程不适用。
+- **exe 改名安全**：库路径 = `current_exe()/../database/database.db`（`state.rs::resolve_default_db_path`，`cfg!(debug_assertions)` 才走源码根）→ 实测把 `research-toolset-shell.exe` 改名 `ResearchToolset.exe` 后，设置页「当前数据库」显示 `…\dist\portable\ResearchToolset\database\database.db` ✓，跑完 `last_db.txt` / `-wal` / `-shm` 都没生成（启动只读不写，包内库可原样分发）。
+- **瘦身实测（负结果，已写进 `native/Cargo.toml` 上方注释）**：`[profile.release] strip="symbols" + lto="thin"` → 45,288,448 → **45,701,120 B（反涨 0.4 MB）**，MSVC 目标上 strip 只削 COFF 符号、thin LTO 的重排又吃回去 → 维持出厂默认 profile，体积交给 zip。
+- **截图工具顺带修三件**（`.dsh-tmp\rt-run.ps1`）：① 新增 `-Exe <path>`（可打便携包）；② 截图前把窗口抬到最前并搬回主屏 (7,18)，`SetThreadExecutionState` + 光标原地抖动唤屏——**副屏息屏时 `CopyFromScreen` 会拍到整帧纯黑**（三页截图逐字节相同 = 症状）；③ 锁屏拦截：有 `LogonUI` 直接 `exit 3`（锁屏时拍到的是锁屏画报，同样逐字节相同，别当成「渲染没变」）。

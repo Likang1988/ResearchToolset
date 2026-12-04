@@ -80,6 +80,23 @@ nsh package native --target windows
 - 启动恢复上次数据库（`database/last_db.txt`），设置页可切换任意路径库（自动补表+迁移）
 - 测试基准库：`tests/golden/schema.sql`、`tests/fixtures/*.db`（core 引用）
 
+## 打包便携版（免安装）
+
+```powershell
+# 1) 发布构建（strip / LTO 实测无收益，见 native/Cargo.toml 上方注释；用出厂默认 profile）
+cargo build --release --manifest-path native/Cargo.toml
+
+# 2) 组目录：exe 改名 + 带一份库 + 说明（脚本在 .dsh-tmp/pack-portable.py，产物进 dist/）
+python .dsh-tmp\pack-portable.py
+```
+
+产物 = `dist/portable/ResearchToolset/`（含 `ResearchToolset.exe` + `database/database.db` + `便携版说明.txt`）与 `dist/ResearchToolset-v<版本>-portable-win-x64.zip`。实测 v0.2.0：exe 45,288,448 B、zip 17,099,725 B（DEFLATE 9）。
+
+- **exe 改名安全**：数据路径按 `current_exe()/database/database.db` 现算（`state.rs`），与文件名无关；`nsh.json` 不进包，程序不读它（构建期已由 `build.rs` 把图标写进 PE 资源）。
+- **不要**带 `database/last_db.txt`、`database/nsh_theme.txt`：那是本机状态，带上会把用户指向别人的库。
+- 无代码签名 → 首次运行会有 SmartScreen「Windows 已保护你的电脑」，说明文件里写了怎么办；要消提示需自购 OV 证书或改走 `nsh package --target windows --format msix --sign`。
+- `nsh build --release` 对纯 Rust 工程**只出 `.nsh/out/app.json`**（无 bundle，runner 直接挂 root），不产 exe——便携版必须走 `cargo build --release`。
+
 ## 核心库独立使用
 
 ```bash
