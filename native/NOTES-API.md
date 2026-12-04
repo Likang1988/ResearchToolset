@@ -421,3 +421,12 @@ target 目录有并发锁（别的 agent 同时在跑时输出 `Blocking waiting
 - **条内标签色**：旧 `.expense-filter label{color:var(--text-secondary)}`；五页的 `sub_label` / `label_text` 此前都写 `theme().muted_foreground`（NSH neutral = #737373，比 `--text-secondary` #555 淡一档）→ 改 `ui::ink_secondary()`（C1 已备的 `--text-secondary` 真值）。标签字号 13 不动（旧 `.expense-filter{font-size:13px}`）。
 - ⚠️ **实拍未做**：本机 08:20 起处于锁屏（`LogonUI`/`LockApp` 在跑），`CopyFromScreen` 只会拍到锁屏画报（五页截图逐字节相同 = 铁证）。已在 `.dsh-tmp\rt-run.ps1` 加锁屏拦截（锁屏直接 `exit 3`），并顺手修了两件：截图像素全黑/全锁屏时先 `SetWindowPos` 把窗口抬回主屏 (7,18) + `SetThreadExecutionState` 唤屏。**待解锁后补拍**：五页筛选条各一张（预期变化 = 文档页出现容器、五页底色一致 #f5f5f5、经费条内控件矮 2px）。
 - 构建：`cargo build` 通过（仍只有 progress.rs 5 条既有 dead-code 警告）。
+
+## 批次 C4（表格家族的边角回归 + 清单右键菜单收口 · 2026-12-04）
+
+- **经费页四处按旧值回归**（真值 fluent.css L1036–1075 / L1081–1108）：① 执行率进度条轨道 `theme().muted` → `ui::track_bg()`（旧 `.progress-track{background:var(--track-bg)}`），右侧百分比字色 → `ui::ink_secondary()`（旧 `.progress-text{color:var(--text-secondary)}`；**不是** `--text-muted`）；② 预算树父行底色三档重排：选中 `row_selected()`（旧 `tr.row-selected td`，`!important` 最高）> 总预算行 `total_row_bg()`（旧 `tr.tree-total td{--total-row-bg}`）> 其余父行 `head_bg()`（旧 `tr.tree-parent td{--header-bg}`）——此前写成 `theme().muted` / `theme().muted.opacity(0.45)`，两档都是自创，`total_row_bg()`/`head_bg()` 定义了却没接上；③ 父行三枚数值格补 `font-weight:600`（旧规则在 `td` 上，此前只有标签格加粗）→ 新增 `g_cell_b()`；④ 父/子行标签格字号 13 → **12**（`.fund-tree` 没写字号，继承 `.data-table tbody td` 的 12），子项行标签色 → `ink_secondary()`（旧 `tr.tree-child td{color:--text-secondary}`）。
+- **折叠箭头**：`.tree-toggle{background:transparent;color:var(--text-secondary)}` + `:hover{background:rgba(26,115,232,.1);color:var(--accent)}`。hover 底色新增 `ui::tree_toggle_hover()`（**另一支蓝** #1a73e8 @10%，不是 `--accent` #0078d4）；**hover 的字色变蓝做不到**（同 C1 的 `th.sortable` 限制：hover 样式改不了子文本）→ 字色常显 `--text-secondary`，已记为有意偏差。
+- **清单页右键「复制」菜单收口**：旧版就是 `.context-menu` + `.context-menu-item`（min-w 120 / 内衬 4 / 圆角 8 / 条目 6·12 / 字号 12）→ 改转调 `ui::menu_backdrop` + `ui::menu_at(MenuKind::Context)` + `ui::menu_row`。此前手抄版本三处偏：底 `theme().popover`（neutral #FFF，非 `--surface`）、无 `shadow`、字号 13、内衬 `px_3 py_2`；**并且背板用 `.inset(px(0.0))` 在 `overlay()` 里撑不开 = 零面积**（正是「点外面关菜单」那次结案记过的坑，这页当时没一起修）→ 换 `menu_backdrop` 后顺带修好。`nsh_base::button` 导入随之退休。
+- **未动**：设置页主题单选仍是 `nsh_base::radio()` 组件（旧版 = 浏览器原生 `<input type=radio>`，NSH 原生组件就是最贴近的等价物，含键盘语义；C2 已记「另议」）。
+- ⚠️ 实拍仍欠（锁屏）：预算树三档底色、进度条槽、箭头 hover、清单右键菜单（含点外面关闭）、支出表斑马向。解锁后一次补拍。
+

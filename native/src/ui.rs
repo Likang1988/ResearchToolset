@@ -235,6 +235,12 @@ pub fn selected_tint() -> AdaptiveColor {
     accent().opacity(0.1)
 }
 
+/// 预算树折叠箭头 hover 底（旧 `.tree-toggle:hover{background:rgba(26,115,232,.1)}` —— 注意这是**另一支蓝** #1a73e8，
+/// 不是 `--accent` #0078d4；深浅同值）。
+pub fn tree_toggle_hover() -> AdaptiveColor {
+    adaptive(0x1A_73E8, 0x1A_73E8).opacity(0.1)
+}
+
 /// 页面/筛选条底色（旧 `--bg`：浅 #f5f5f5 / 深 #1f2123）。⚠️ 不是 `theme().background`（NSH neutral 是白），
 /// 也不是 `theme().muted.opacity(x)`（此前 4 页各调一档，全是自创）。
 pub fn page_bg() -> AdaptiveColor {

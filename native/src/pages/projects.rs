@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use chrono::Local;
-use nsh_base::{alert_dialog, button, input, select, theme, SelectItem, SelectValue};
+use nsh_base::{alert_dialog, input, select, theme, SelectItem, SelectValue};
 use nsh_core::file_dialog::{FileFilter, OpenDialog, SaveDialog};
 use nsh_core::prelude::*;
 
@@ -834,51 +834,28 @@ fn overlays(ctl: Ctl, projects: Rows) -> AnyElement {
         if let Some((x, y, text_)) = ctl.menu.get() {
             parts.push(
                 overlay()
-                    .child(
-                        view()
-                            .absolute()
-                            .inset(px(0.0))
-                            .bg(rgba(0x00000001))
-                            .on_press({
+                    .child(crate::ui::menu_backdrop({
+                        let ctl = ctl;
+                        move || ctl.menu.set(None)
+                    }))
+                    .child(crate::ui::menu_at(
+                        crate::ui::MenuKind::Context,
+                        x,
+                        y,
+                        vec![crate::ui::menu_row(
+                            crate::ui::MenuKind::Context,
+                            "复制",
+                            false,
+                            {
                                 let ctl = ctl;
-                                move || ctl.menu.set(None)
-                            }),
-                    )
-                    .child(
-                        view()
-                            .absolute()
-                            .left(px(x))
-                            .top(px(y))
-                            .min_w(px(120.0))
-                            .p_1()
-                            .rounded(move || theme().radius)
-                            .border(px(1.0))
-                            .border_color(move || theme().border)
-                            .bg(move || theme().popover)
-                            .child(
-                                button()
-                                    .w_full()
-                                    .px_3()
-                                    .py_2()
-                                    .rounded(px(crate::ui::FIELD_RADIUS))
-                                    .cursor_pointer()
-                                    .hover(|s| s.bg(move || crate::ui::hover_bg()))
-                                    .active(|s| s.opacity(crate::ui::PRESS_OPACITY))
-                                    .on_press({
-                                        let ctl = ctl;
-                                        let clip = text_.clone();
-                                        move || {
-                                            let _ = set_clipboard(clip.clone());
-                                            ctl.menu.set(None);
-                                        }
-                                    })
-                                    .child(
-                                        text("复制")
-                                            .text_size(px(13.0))
-                                            .text_color(move || theme().popover_foreground),
-                                    ),
-                            ),
-                    )
+                                let clip = text_.clone();
+                                move || {
+                                    let _ = set_clipboard(clip.clone());
+                                    ctl.menu.set(None);
+                                }
+                            },
+                        )],
+                    ))
                     .into_element(),
             );
         }

@@ -930,7 +930,8 @@ fn progress_cell(amount: f64, spent: f64) -> AnyElement {
                 .h(px(10.0))
                 .rounded(px(5.0))
                 .overflow_hidden()
-                .bg(move || theme().muted)
+                // 旧 `.progress-track{background:var(--track-bg)}`
+                .bg(move || crate::ui::track_bg())
                 .child(
                     view()
                         .h_full()
@@ -946,7 +947,8 @@ fn progress_cell(amount: f64, spent: f64) -> AnyElement {
                 .flex_shrink_0()
                 .text_right()
                 .tabular_nums()
-                .text_color(move || theme().muted_foreground),
+                // 旧 `.progress-text{color:var(--text-secondary)}`
+                .text_color(move || crate::ui::ink_secondary()),
         )
         .into_element()
 }
@@ -1033,6 +1035,11 @@ fn g_cell(
     let t = t.line(false);
     let t = if soft { t.secondary() } else { t };
     crate::ui::cell(value, t).into_element()
+}
+
+/// 父行（总预算 / 年度）数值格：旧 `tr.tree-parent td{font-weight:600}`，其余同 `g_cell(.., right=true)`。
+fn g_cell_b(value: impl IntoReactive<SharedString> + 'static) -> AnyElement {
+    crate::ui::cell(value, crate::ui::Td::num().line(false).strong()).into_element()
 }
 
 /// grid 容器格（放进度条 / 按钮等非文本内容；`pad` = 与 td 同的 8px 横向内衬）。
@@ -2278,7 +2285,7 @@ fn tree_parent_row(ctl: Ctl, node: NodeVm, is_total: bool, label: String) -> Any
                         .child(toggle_arrow(ctl, id))
                         .child(
                             text(label.clone())
-                                .text_size(px(13.0))
+                                .text_size(px(crate::ui::FS_CELL))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .flex_1()
                                 .min_w(px(0.0))
@@ -2286,9 +2293,9 @@ fn tree_parent_row(ctl: Ctl, node: NodeVm, is_total: bool, label: String) -> Any
                                 .text_color(move || theme().foreground),
                         )
                         .into_element(),
-                    g_cell(fmt(node.total), true, false, false),
-                    g_cell(fmt(node.spent), true, false, false),
-                    g_cell(fmt(balance), true, false, false),
+                    g_cell_b(fmt(node.total)),
+                    g_cell_b(fmt(node.spent)),
+                    g_cell_b(fmt(balance)),
                     g_box(progress_cell(node.total, node.spent), true),
                     ops_cell(ctl, id, year),
                 ],
@@ -2296,14 +2303,15 @@ fn tree_parent_row(ctl: Ctl, node: NodeVm, is_total: bool, label: String) -> Any
                 32.0,
             )
             .cursor_pointer()
+            // 旧 `tr.row-selected td{--row-selected-bg}` > `tr.tree-total td{--total-row-bg}` > `tr.tree-parent td{--header-bg}`
             .bg(move || {
                 let selected = ctl.node.get().map(|n| n.id).unwrap_or(-1) == id;
                 if selected {
                     crate::ui::row_selected()
                 } else if is_total {
-                    theme().muted
+                    crate::ui::total_row_bg()
                 } else {
-                    theme().muted.opacity(0.45)
+                    crate::ui::head_bg()
                 }
             })
             .border_t(px(1.0))
@@ -2337,12 +2345,14 @@ fn toggle_arrow(ctl: Ctl, id: i64) -> AnyElement {
         .rounded(px(crate::ui::FIELD_RADIUS))
         .tooltip(crate::ui::tip(text(move || if ctl.is_expanded(id) { "折叠" } else { "展开" })))
         .cursor_pointer()
-        .hover(|s| s.bg(move || theme().muted))
+        // 旧 `.tree-toggle{background:transparent;color:var(--text-secondary)}` + `:hover{background:rgba(26,115,232,.1);color:var(--accent)}`
+        // （hover 的**字色**在 NSH 做不到：hover 样式改不了子文本 → 只还原 hover 底色，字色常显 --text-secondary）
+        .hover(|s| s.bg(crate::ui::tree_toggle_hover()))
         .on_press(move || ctl.toggle_expand(id))
         .child(
             text(move || if ctl.is_expanded(id) { "▼" } else { "▶" })
                 .text_size(px(9.0))
-                .text_color(move || theme().muted_foreground),
+                .text_color(crate::ui::ink_secondary()),
         )
         .into_element()
 }
@@ -2386,9 +2396,10 @@ fn tree_children(ctl: Ctl, node: NodeVm) -> Vec<AnyElement> {
                         .pr(px(8.0))
                         .child(
                             text(item.category.clone())
-                                .text_size(px(13.0))
+                                .text_size(px(crate::ui::FS_CELL))
                                 .truncate()
-                                .text_color(move || theme().muted_foreground),
+                                // 旧 `tr.tree-child td{color:var(--text-secondary)}`
+                                .text_color(move || crate::ui::ink_secondary()),
                         )
                         .into_element(),
                     g_cell(fmt(item.amount), true, false, true),
