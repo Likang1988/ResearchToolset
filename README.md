@@ -90,7 +90,7 @@ cargo build --release --manifest-path native/Cargo.toml
 python .dsh-tmp\pack-portable.py
 ```
 
-产物 = `dist/portable/ResearchToolset/`（含 `ResearchToolset.exe` + `database/database.db` + `便携版说明.txt`）与 `dist/ResearchToolset-v<版本>-portable-win-x64.zip`。实测 v0.2.0：exe 45,288,448 B、zip 17,099,725 B（DEFLATE 9）。
+产物 = `dist/portable/ResearchToolset/`（含 `ResearchToolset.exe` + `database/database.db` + `便携版说明.txt`）与 `dist/ResearchToolset-v<版本>-portable-win-x64.zip`。实测 v0.2.0：exe 45,288,448 B、zip 17,099,725 B（DEFLATE 9）。批次 D（表格统一）后重打包 = exe 45,276,672 B、zip 17,098,082 B（−11.8 KB，下面体积对比表的量级不变）。
 
 - **exe 改名安全**：数据路径按 `current_exe()/database/database.db` 现算（`state.rs`），与文件名无关；`nsh.json` 不进包，程序不读它（构建期已由 `build.rs` 把图标写进 PE 资源）。
 - **不要**带 `database/last_db.txt`、`database/nsh_theme.txt`：那是本机状态，带上会把用户指向别人的库。
