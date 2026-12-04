@@ -1075,7 +1075,7 @@ fn head_cell(label: &'static str, right: bool) -> AnyElement {
         vec![text(label)
             .text_size(px(12.0))
             .font_weight(FontWeight(600))
-            .text_color(move || theme().muted_foreground)
+            .text_color(move || crate::ui::ink_secondary())
             .into_element()],
         right,
     )
@@ -1096,7 +1096,8 @@ fn tree_header(ctl: Ctl) -> AnyElement {
         .pl(px(ROW_PAD - SEL_BAR))
         .border_b(px(1.0))
         .border_color(move || theme().border)
-        .bg(move || theme().muted)
+        // 旧 `.bt-header{background-color:var(--header-bg)}`（此前用 theme().muted = NSH neutral #F7F7F7，浅一档）
+        .bg(move || crate::ui::head_bg())
         .child(vec![
             head_cell("课题/预算名称", false),
             head_cell("型号规格|简要内容", false),

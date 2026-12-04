@@ -1063,10 +1063,7 @@ fn grid_row(cells: Vec<AnyElement>, template: &'static str, height: f32) -> View
 
 /// grid 表头行（旧 thead tr：--header-bg + 1px 下边线）。
 fn grid_head(cells: Vec<AnyElement>, template: &'static str) -> View {
-    grid_row(cells, template, 32.0)
-        .bg(move || theme().muted)
-        .border_b(px(1.0))
-        .border_color(move || theme().border)
+    crate::ui::head_row(grid_row(cells, template, crate::ui::ROW_MIN_H))
 }
 
 /// grid 表头格（旧 th：12px --text-secondary、默认居中、列间 1px 右分隔线；
@@ -1076,24 +1073,13 @@ fn g_head(
     first: bool,
     last: bool,
 ) -> AnyElement {
-    view()
-        .flex_row()
-        .items_center()
-        .px_2()
-        .min_w(px(0.0))
-        .overflow_hidden()
-        .justify_center()
-        .border_r(px(1.0))
-        .border_color(move || theme().border)
-        .when(first, |v| v.justify_start().pl(px(12.0)))
-        .when(last, |v| v.border_r(px(0.0)))
-        .child(
-            text(label)
-                .truncate()
-                .text_size(px(12.0))
-                .text_color(move || theme().muted_foreground),
-        )
-        .into_element()
+    // 旧 `thead th`：12px / **500** / pad 8 / 居中 / 列间右竖线；本页此前没写字重
+    let h = if first {
+        crate::ui::Head::left().pad_left(12.0)
+    } else {
+        crate::ui::Head::default()
+    };
+    crate::ui::head_cell(label, if last { h.last() } else { h }).into_element()
 }
 
 /// grid 数据格（旧 td：13px、padding 4/8、`right` = 金额列右对齐、`center` = 居中；
@@ -1104,64 +1090,47 @@ fn g_cell(
     center: bool,
     soft: bool,
 ) -> AnyElement {
-    view()
-        .flex_row()
-        .items_center()
-        .px_2()
-        .min_w(px(0.0))
-        .overflow_hidden()
-        .when(right, |v| v.justify_end())
-        .when(center, |v| v.justify_center())
-        .child(
-            text(value)
-                .truncate()
-                .tabular_nums()
-                .text_size(px(13.0))
-                .text_color(move || {
-                    if soft {
-                        theme().muted_foreground
-                    } else {
-                        theme().foreground
-                    }
-                }),
-        )
-        .into_element()
+    // 旧 `tbody td`：12px（此前 13）；`td.num` 才 tabular；分隔线画在行上 → 格子 .line(false)
+    let t = if right {
+        crate::ui::Td::num()
+    } else if center {
+        crate::ui::Td::center()
+    } else {
+        crate::ui::Td::left()
+    };
+    let t = t.line(false);
+    let t = if soft { t.secondary() } else { t };
+    crate::ui::cell(value, t).into_element()
 }
 
 /// grid 容器格（放进度条 / 按钮等非文本内容；`pad` = 与 td 同的 8px 横向内衬）。
 fn g_box(content: AnyElement, pad: bool) -> AnyElement {
+    if pad {
+        return crate::ui::cell_box(content, crate::ui::Td::left().line(false)).into_element();
+    }
     view()
         .flex_row()
         .items_center()
         .min_w(px(0.0))
         .overflow_hidden()
-        .when(pad, |v| v.px_2())
         .child(content)
         .into_element()
 }
 
 fn table_frame(cells: Vec<AnyElement>) -> View {
-    view()
-        .flex_1()
-        .min_h(px(0.0))
-        .rounded(move || theme().radius)
-        .border(px(1.0))
-        .border_color(move || theme().border)
-        .overflow_hidden()
-        .child(cells)
+    // 旧 `.table-frame`：1px --border + radius 8 + **无底色**
+    crate::ui::table_frame(false).child(cells)
 }
 
 fn table_head(cells: Vec<AnyElement>) -> View {
-    view()
-        .flex_row()
-        .items_center()
-        .w_full()
-        .h(px(32.0))
-        .flex_shrink_0()
-        .bg(move || theme().muted)
-        .border_b(px(1.0))
-        .border_color(move || theme().border)
-        .child(cells)
+    crate::ui::head_row(
+        view()
+            .flex_row()
+            .items_center()
+            .w_full()
+            .min_h(px(crate::ui::ROW_MIN_H))
+            .child(cells),
+    )
 }
 
 fn row_band(cells: Vec<AnyElement>, height: f32) -> View {
@@ -1169,7 +1138,7 @@ fn row_band(cells: Vec<AnyElement>, height: f32) -> View {
         .flex_row()
         .items_center()
         .w_full()
-        .h(px(height))
+        .min_h(px(height))
         .flex_shrink_0()
         .child(cells)
 }
@@ -3336,12 +3305,13 @@ fn sub_stats(ctl: Ctl) -> AnyElement {
             spent_cells.push(stat_cell(fmt(total_spent), 104.0, true, false, false).into_element());
             vec![
                 row_band(head, 26.0)
-                    .bg(move || theme().muted)
+                    .bg(move || crate::ui::head_bg())
                     .into_element(),
-                row_band(budget_cells, 26.0).into_element(),
-                row_band(spent_cells, 26.0)
-                    .bg(move || theme().muted.opacity(0.35))
+                // 斑马 = 旧 `nth-child(odd)`：预算行上 `--hover`、支出行白（此前打反了，还用了 muted@.35）
+                row_band(budget_cells, 26.0)
+                    .bg(move || crate::ui::hover_bg())
                     .into_element(),
+                row_band(spent_cells, 26.0).into_element(),
             ]
         }))
         .into_element()

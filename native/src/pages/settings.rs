@@ -813,7 +813,7 @@ fn g_head(label: &'static str, last: bool) -> AnyElement {
                 .text_size(px(12.0))
                 .font_weight(FontWeight::MEDIUM)
                 .whitespace_nowrap()
-                .text_color(move || theme().muted_foreground),
+                .text_color(move || crate::ui::ink_secondary()),
         )
         .into_element()
 }

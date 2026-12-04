@@ -380,6 +380,15 @@ target 目录有并发锁（别的 agent 同时在跑时输出 `Blocking waiting
   ⚠️ 结论对全站生效：`ui::menu_backdrop` 是 7 支页级菜单共用的（文档 / 成果 / 活动 / 经费凭证 / 经费导出 …），一处修好全部复活。
 - 顺带：导出下拉的锚点改成「按下点 **下方 26px**」（旧 `top:calc(100%+4px)`），否则菜单正好盖住「导出 ▾」本身、再点按钮关不掉。
 
+## 批次 C1 续（经费 / 预算编制 / 设置三页收口 · 2026-12-04）
+
+- **经费页**：`grid_head`/`table_head` → `ui::head_row`（底色 `theme().muted` #F7F7F7 → `head_bg()` #EEE）；`g_head` → `ui::head_cell`（**补上旧 500 字重**、pad 8、列间右竖线，首列仍 `pad_left(12)` = 旧 `.fund-tree th:first-child`）；`g_cell` → `ui::cell`（**13→12px**；`tabular_nums` 收回只在 `td.num`（此前每格都上）；`soft` → `Td::secondary()` = 旧 `.tree-child td{color:--text-secondary}`）；`g_box(pad)` 走 `ui::cell_box`；外壳 `table_frame` → `ui::table_frame(false)`；`grid_row`/`row_band` 死高 `.h()` → `.min_h()`（旧 `height:32px` = 下限语义）。
+- **统计表斑马翻正**：旧 `.expense-stats tbody tr:nth-child(odd){background:var(--hover)}` = **第 1 个数据行（预算(万元)）上色、支出行白**；此前打反在**第 3 行**且用 `muted@.35` → 改为 `hover_bg()` 打在预算行、支出行无底；表头行底色 → `head_bg()`。
+- **预算编制页**：`.bt-*` 一族按它自己的真值保留（`min_h 30`、**600 字重**、列间**无**竖线），只改两处偏差：`.bt-header` 底色 → `head_bg()`（旧 L1639 同为 `--header-bg`），表头字色 → `ui::ink_secondary()`。
+- **设置页日志表**：外壳保留页内写法（旧 `.help-log-wrap` **本来就没有边框/圆角**，不是偏差）；表头字色 → `ink_secondary()`。
+- **验证**：`cargo build` 通过（仍只有 progress.rs 那 5 条既有 dead-code）；实拍 `.dsh-tmp\c1f-tree-crop.png`（预算树：表头 #EEE + 列间竖线 + 500 字重 + 总预算/年度两行的分隔线都在）。斑马那一条**只做了代码级核对**（截图区在折叠线以下，没抓到位置），C4 补拍。
+- **留给 C4 的经费页尾巴**：`--total-row-bg`（总预算行未选中时该用 #e8eef5，现在被 `row_selected()` 一档盖住）、`.tree-parent td` 的**上下边线 + 600 字重**、进度条槽 `--track-bg`（现在用 `theme().muted`，`ui::track_bg()` 已备好没人用）、`.tree-toggle:hover` 的 `rgba(26,115,232,.1)` + accent 字色。
+
 ## 批次 C1（表格外壳 / 表头 / 数据格 / 空态收口 · 2026-12-04）
 调研全文 = `.dsh-tmp\batchC-survey.md`（534 行，四部分：旧 CSS 真值 / 旧 tsx 用法映射 / 新版各页现值 / 对照与裁决）。第一批只动表格皮。
 
