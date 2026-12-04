@@ -809,14 +809,22 @@ impl MenuKind {
 pub fn menu_backdrop(on_close: impl Fn() + 'static) -> AnyElement {
     let close: Rc<dyn Fn()> = Rc::new(on_close);
     let close2 = close.clone();
+    let close3 = close.clone();
     view()
         .absolute()
-        .inset(px(0.0))
-        // ⚠️ 必须给**几乎全透明但非零**的底色：`AdaptiveColor::TRANSPARENT` 不参与命中测试，
-        // 「点外面关菜单」就整个失灵（实测：导出下拉点别处不关）。旧 `.dropdown-overlay` 同理是 rgba(0,0,0,.001)。
+        .left(px(0.0))
+        .top(px(0.0))
+        // 不写尺寸就没有面积：overlay 里「absolute + inset(0)」实测撑不开（背板完全不显示），
+        // 改成显式大盒、由窗口裁边（旧 `.dropdown-overlay` = fixed 全屏透明层，同一意图）。
+        .w(px(8000.0))
+        .h(px(8000.0))
+        // ⚠️ 底色不能是纯 `TRANSPARENT`（不参与命中测试）→ 给千分之一黑：肉眼无感、照样吃点击。
         .bg(rgba(0x0000_0001))
+        // 抬起 / 按下 / 右键三种都挂：菜单是在背板自己触发的回调里被 `when` 拆掉的，
+        // 少挂一种就可能出现「点了但没关」的窗口（按下即关最稳，抬起留给按住拖动后松手的情况）。
         .on_press(move || close())
-        .on_context_menu(move |_: &ContextMenuEvent| close2())
+        .on_press_down(move |_: &PressEvent| close2())
+        .on_context_menu(move |_: &ContextMenuEvent| close3())
         .into_element()
 }
 

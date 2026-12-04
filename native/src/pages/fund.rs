@@ -2990,13 +2990,16 @@ fn export_menu_layer(ctl: Ctl) -> AnyElement {
         }
         let (x, y) = ctl.export_xy.get();
         overlay()
-            // TODO(批次C)：这里先不放 `ui::menu_backdrop` —— 实测这支全屏背板会**吞掉点击却不触发 on_press**
-            // （菜单开着时点行/点回按钮都无反应，点工具栏另一枚按钮却穿透生效），关掉路径改回「再点一次导出」；
-            // 凭证菜单 / 别页行内菜单的背板是同一支，下轮统一查（旧版 `.dropdown-overlay` 点哪都关）。
+            .child(crate::ui::menu_backdrop({
+                let ctl = ctl;
+                move || ctl.export_menu.set(false)
+            }))
+            // 锚点 = 按下处：菜单画在按下点下方 4px（旧 `top: calc(100% + 4px)`），
+            // 否则菜单正好盖住「导出 ▾」按钮本身，第二次点按钮点不到 = 关不掉。
             .child(crate::ui::menu_at(
                 crate::ui::MenuKind::Context,
                 x,
-                y,
+                y + 26.0,
                 vec![
                     export_item(ctl, "导出Excel", {
                         let ctl = ctl;

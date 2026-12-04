@@ -372,8 +372,13 @@ target 目录有并发锁（别的 agent 同时在跑时输出 `Blocking waiting
 - **因**：弹层画在筛选条内部（`.absolute()` + `top:34`），而表格外壳是它**后面的兄弟**；NSH 没有 CSS 的 z-index 上下文，后来的画在上面 → 菜单上半截被表头盖住。旧版靠 `.filter-actions{position:relative}` + `.context-menu{position:absolute;top:calc(100%+4px);right:0}` + `.dropdown-overlay` 遮罩，在浏览器里能压在表格上。
 - **解**：与批次 B5 同法——弹层搬到**页面根的 `overlay()`**（新 `export_menu_layer`，挂在 `voucher_menu_layer` 之后），条目转 `ui::menu_row(MenuKind::Context)`，触发器手画成 `Kind::Normal` 皮（`button()` 组件事件不带坐标，取不到锚点）。✅ 实拍 `.dsh-tmp\fix-export-open2-crop.png`：导出Excel / 导出附件 完整浮在表头与行之上，不再被裁。
 - ⚠️ **顺手删了支出页自己那块透明背板**（原 2808–2822）：它画在表格**之前**，表格区上的点击落不到它身上 = 死代码。
-- 🐛 **遗留（下轮查）**：`ui::menu_backdrop` 这支全屏背板**吞点击但不触发 `on_press`** —— 菜单开着时点行、点回按钮都无反应，点工具栏另一枚按钮却穿透生效。所有页级菜单（凭证 / 导出 / 成果 / 活动）共用这一支，所以「点外面关闭」目前全线不可用；本轮先把导出层的背板摘掉（关法 = 再点一次「导出 ▾」，但菜单正好盖在按钮上时会点不到按钮 —— 锚点取的是按下点，旧版是按钮右下对齐）。候选原因：`.on_press` 在 overlay 子树上不派发 / 需换 `on_press_down` / overlay 覆盖区不是整窗。
-- 另：`ui::menu_backdrop` 底色从 `AdaptiveColor::TRANSPARENT` 改成 `rgba(0,0,0,0.004)`（`rgba(0x0000_0001)`）—— 全透明不参与命中测试；支出页原来那块背板用的就是这个值。
+- ✅ **「点外面关菜单」结案（同日 11:1x，同一轮追查）**：症状 = 菜单开着点哪儿都没反应；两支菜单（导出 / 成果凭证）实拍都不关。根因**两条叠加**，都在 `ui::menu_backdrop`：
+  1. `.absolute().inset(px(0.0))` 在 `overlay()` 里**撑不出面积**（overlay 是「根视图的 fixed 盒」，但绝对子项 + inset(0) 实测不铺满）→ 背板是 0×0，自然什么都不接；
+  2. 底色原来用 `AdaptiveColor::TRANSPARENT` → 即便有面积也**不参与命中测试**。
+  解法：背板 = `.absolute().left(0).top(0).w(px(8000.)).h(px(8000.))`（显式大盒、由窗口裁边，等价旧 `.dropdown-overlay` 的 fixed 全屏）+ `.bg(rgba(0x0000_0001))`（千分之一黑：肉眼无感、照样吃点击）+ `on_press` / `on_press_down` / `on_context_menu` 三种都挂（抬起/按下/右键各来一次，谁先到算谁）。
+  取证法（下次照抄）：测试期把背板底色临时改成 20% 黑 —— 截图**不暗**但菜单在下一拍消失 = 背板画了又被 `when` 拆掉，点击确实命中；再换回近乎全透明复测，末态逐像素相同 → 判定「有面积 + 可命中 + 不显示」三件齐全。实测：导出下拉与成果页凭证菜单都是**点行/点空白即关**（`.dsh-tmp\bd3-exp.png`、`bd5-closed-crop.png`）。
+  ⚠️ 结论对全站生效：`ui::menu_backdrop` 是 7 支页级菜单共用的（文档 / 成果 / 活动 / 经费凭证 / 经费导出 …），一处修好全部复活。
+- 顺带：导出下拉的锚点改成「按下点 **下方 26px**」（旧 `top:calc(100%+4px)`），否则菜单正好盖住「导出 ▾」本身、再点按钮关不掉。
 
 ## 批次 C1（表格外壳 / 表头 / 数据格 / 空态收口 · 2026-12-04）
 调研全文 = `.dsh-tmp\batchC-survey.md`（534 行，四部分：旧 CSS 真值 / 旧 tsx 用法映射 / 新版各页现值 / 对照与裁决）。第一批只动表格皮。
