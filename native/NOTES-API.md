@@ -409,3 +409,15 @@ target 目录有并发锁（别的 agent 同时在跑时输出 `Blocking waiting
 - **验证**：`cargo build` 通过（5 条既有 dead-code 警告不变）；实拍 `.dsh-tmp\c1-docs.png` / `c1-proj.png` / `c1-out.png`（本轮**有意**改变像素：表头深一档、列间竖线出现、格子内衬与字号 12）。
 - ⚠️ **事故与教训**：改 ui.rs 的 python 脚本第一次是经 **PowerShell here-string** 落盘的，here-string 把 `newline="\n"` 吃成 `"\\n"` → `io.open(p,"w")` **先截断文件、后抛 ValueError**，ui.rs 被清成 0 字节。靠 `git checkout -- native/src/ui.rs` 还原（HEAD 已双推）。**教训：给 python 写源码的脚本一律用 `write` 工具落盘，绝不在 here-string 里塞转义序列**；改写源文件的脚本失败后必须立刻 `git status` + 行数核对。
 - **待做（批次 C 后续）**：经费页（`g_head` 补 500、`table_head` 底色、外壳、**斑马方向反了**、总预算行 `--total-row-bg`、进度条槽 `track_bg()`）、预算编制（外壳白底、表头底色；`.bt-*` 一套数值是它自己的真源）、设置页日志表（`.help-log-wrap` 无框保留，表头转 `head_cell`）、勾选框/单选收口成 `ui::check_box`/`ui::radio`（含半选）、筛选条 `ui::filter_bar` + `FILTER_FIELD_H=28`。
+
+## 批次 C3（筛选条收口成一支 · 2026-12-04）
+
+- **旧版真值**：全站**只有一套** `.expense-filter`（fluent.css L1498–1540）：`display:flex; align-items:center; gap:6px; flex-wrap:wrap; padding:8px 12px; background-color:var(--bg); border:1px solid var(--border); border-radius:var(--radius); font-size:13px`；条内 `label{color:var(--text-secondary)}`；条内 `select/input` **没写 height**（UA 字号 13.33 + padding 4·6 + 边框 ≈ 自然高 27–28）；`.expense-filter button{padding:4px 10px;background:var(--bg);border:1px solid var(--border)}`；`.filter-actions{margin-left:auto;display:flex;gap:8px}`（其中按钮 `4px 12px`）。
+- **新 API（ui.rs）**：`ui::filter_bar()`（上数值一支，圆角取 `theme().radius`=8）、`ui::page_bg()` = 旧 `--bg`（浅 #f5f5f5 / 深 #1f2123）、`ui::FILTER_FIELD_H = 28.0`。条内按钮 = `Kind::Filter`（ui 内既有档：h26 / px10 / 底 #F5F5F5，正是 `.expense-filter button` 的等价）。
+- **修正的分歧（此前 6 页 6 样）**：底色 4 种 —— 清单 `theme().background`（NSH neutral **白**）、成果 `theme().muted@.35`、活动 `theme().muted@.5`、设置 `theme().muted@.3`（后三档都是自创灰）、经费**无底**；内衬两种（`px_3 py_2` vs `px12 py8`）、gap 两种（8 vs 6）、圆角有硬编码 `px(8.0)`；**文档页根本没有条容器**（旧页 L512 有 `.expense-filter`，属抄漏）。
+- **条内高度统一 = 28**：成果 / 活动 / 清单 / 设置 此前就是 28（表单里的框仍是 30 = 旧 `.form-group input` 档，两档并存才对）；**经费** 条内 3 枚文本框与 2 枚日期框 30→28（`field()` 在批次 B6 已收成返回 `Input`，故可在**调用点**串 `.h()`，表单不受影响）；**文档** 条内 `text_box` 串 `.h(28)`，`enum_select` 加第 5 参 `h`（表单两处传 30，条内传 28）。
+- **按钮 kind 归位**：成果 3 枚（重置筛选 / 导出信息 / 导出附件）、设置 2 枚（重置 / 清理旧日志）`Kind::Normal`→`Kind::Filter`；文档 3 枚 `ui::ghost_button`→`ui::btn_str(.., ui::Kind::Filter, ..)`；经费「重置」同上；活动本就是 Filter。**弹性垫开**（旧 `.filter-actions{margin-left:auto}`）各页此前已用 `view().flex_1()` ✓ 保留。
+- **有意保留**：条内标签字号 13（旧 `.expense-filter{font-size:13px}` 的标签继承值，各页 `sub_label`/`label_text` = 13 ✓）；条内控件圆角 4（批次 A 已记的偏离：旧条内写 8，现与全站控件取平）。
+- **条内标签色**：旧 `.expense-filter label{color:var(--text-secondary)}`；五页的 `sub_label` / `label_text` 此前都写 `theme().muted_foreground`（NSH neutral = #737373，比 `--text-secondary` #555 淡一档）→ 改 `ui::ink_secondary()`（C1 已备的 `--text-secondary` 真值）。标签字号 13 不动（旧 `.expense-filter{font-size:13px}`）。
+- ⚠️ **实拍未做**：本机 08:20 起处于锁屏（`LogonUI`/`LockApp` 在跑），`CopyFromScreen` 只会拍到锁屏画报（五页截图逐字节相同 = 铁证）。已在 `.dsh-tmp\rt-run.ps1` 加锁屏拦截（锁屏直接 `exit 3`），并顺手修了两件：截图像素全黑/全锁屏时先 `SetWindowPos` 把窗口抬回主屏 (7,18) + `SetThreadExecutionState` 唤屏。**待解锁后补拍**：五页筛选条各一张（预期变化 = 文档页出现容器、五页底色一致 #f5f5f5、经费条内控件矮 2px）。
+- 构建：`cargo build` 通过（仍只有 progress.rs 5 条既有 dead-code 警告）。

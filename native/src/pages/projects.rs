@@ -373,7 +373,7 @@ impl Ctl {
 fn label_text(s: &'static str) -> Text {
     text(s)
         .text_size(px(13.0))
-        .text_color(move || theme().muted_foreground)
+        .text_color(move || crate::ui::ink_secondary())
 }
 
 fn filter_input(sig: Signal<String>, placeholder: &'static str, width: f32) -> impl IntoElement {
@@ -600,18 +600,7 @@ fn toolbar(ctl: Ctl, projects: Rows) -> impl IntoElement {
 }
 
 fn filter_bar(ctl: Ctl, projects: Rows) -> impl IntoElement {
-    view()
-        .flex_row()
-        .flex_wrap()
-        .items_center()
-        .gap_2()
-        .px_3()
-        .py_2()
-        .flex_shrink(0.0)
-        .rounded(move || theme().radius)
-        .border(px(1.0))
-        .border_color(move || theme().border)
-        .bg(move || theme().background)
+    crate::ui::filter_bar()
         .child(label_text("关键词:"))
         .child(filter_input(ctl.keyword, "按名称/财务编号/项目编号/负责人······", 200.0))
         .child(label_text("类别:"))

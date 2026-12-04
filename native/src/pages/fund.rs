@@ -2725,7 +2725,7 @@ fn sub_label(text_value: &'static str) -> AnyElement {
     text(text_value)
         .text_size(px(13.0))
         .flex_shrink_0()
-        .text_color(move || theme().muted_foreground)
+        .text_color(move || crate::ui::ink_secondary())
         .into_element()
 }
 
@@ -2812,35 +2812,35 @@ fn sub_filter(ctl: Ctl) -> AnyElement {
         .child(
             view()
                 .w(px(90.0))
-                .child(field(move || ctl.f_min.get(), move |v| ctl.f_min.set(v), "最小", true, || false)),
+                .child(field(move || ctl.f_min.get(), move |v| ctl.f_min.set(v), "最小", true, || false).h(px(crate::ui::FILTER_FIELD_H))),
         )
         .child(sub_label("至"))
         .child(
             view()
                 .w(px(90.0))
-                .child(field(move || ctl.f_max.get(), move |v| ctl.f_max.set(v), "最大", true, || false)),
+                .child(field(move || ctl.f_max.get(), move |v| ctl.f_max.set(v), "最大", true, || false).h(px(crate::ui::FILTER_FIELD_H))),
         )
         .child(sub_label("日期范围:"))
         .child(
             view()
                 .w(px(120.0))
                 .flex_shrink_0()
-                .child(crate::ui::date_field(move || ctl.f_start.get(), move |v| ctl.f_start.set(v), "YYYY-MM-DD", 30.0, -1.0, || {})),
+                .child(crate::ui::date_field(move || ctl.f_start.get(), move |v| ctl.f_start.set(v), "YYYY-MM-DD", crate::ui::FILTER_FIELD_H, -1.0, || {})),
         )
         .child(sub_label("至"))
         .child(
             view()
                 .w(px(120.0))
                 .flex_shrink_0()
-                .child(crate::ui::date_field(move || ctl.f_end.get(), move |v| ctl.f_end.set(v), "YYYY-MM-DD", 30.0, -1.0, || {})),
+                .child(crate::ui::date_field(move || ctl.f_end.get(), move |v| ctl.f_end.set(v), "YYYY-MM-DD", crate::ui::FILTER_FIELD_H, -1.0, || {})),
         )
         .child(sub_label("关键词:"))
         .child(
             view()
                 .w(px(125.0))
-                .child(field(move || ctl.f_kw.get(), move |v| ctl.f_kw.set(v), "开支内容/型号······", false, || false)),
+                .child(field(move || ctl.f_kw.get(), move |v| ctl.f_kw.set(v), "开支内容/型号······", false, || false).h(px(crate::ui::FILTER_FIELD_H))),
         )
-        .child(btn_str("重置", Kind::Normal, || false, move || ctl.reset_filters()))
+        .child(btn_str("重置", Kind::Filter, || false, move || ctl.reset_filters()))
         .child(view().flex_1())
         .child(export_dropdown(ctl))
         .into_element()

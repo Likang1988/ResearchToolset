@@ -474,7 +474,7 @@ fn sub_label(text_value: &'static str) -> AnyElement {
     text(text_value)
         .text_size(px(13.0))
         .flex_shrink_0()
-        .text_color(move || theme().muted_foreground)
+        .text_color(move || crate::ui::ink_secondary())
         .into_element()
 }
 
@@ -1315,18 +1315,7 @@ fn filter_bar(ctl: Ctl) -> AnyElement {
         v.extend(OUTCOME_STATUSES.iter().map(|s| SelectItem::new(*s, *s)));
         v
     };
-    view()
-        .flex_row()
-        .items_center()
-        .flex_wrap()
-        .gap(px(6.0))
-        .px_3()
-        .py(px(8.0))
-        .flex_shrink_0()
-        .rounded(move || theme().radius)
-        .border(px(1.0))
-        .border_color(move || theme().border)
-        .bg(move || theme().muted.opacity(0.35))
+    crate::ui::filter_bar()
         .child(sub_label("关键词:"))
         .child(
             view()
@@ -1408,7 +1397,7 @@ fn filter_bar(ctl: Ctl) -> AnyElement {
                     || {},
                 )),
         )
-        .child(btn_str("重置筛选", Kind::Normal, || false, move || {
+        .child(btn_str("重置筛选", Kind::Filter, || false, move || {
             ctl.reset_filters()
         }))
         // 旧 `.filter-actions{margin-left:auto}` → 弹性垫开
@@ -1419,10 +1408,10 @@ fn filter_bar(ctl: Ctl) -> AnyElement {
                 .items_center()
                 .gap_2()
                 .flex_shrink_0()
-                .child(btn_str("导出信息", Kind::Normal, || false, move || {
+                .child(btn_str("导出信息", Kind::Filter, || false, move || {
                     ctl.export_excel()
                 }))
-                .child(btn_str("导出附件", Kind::Normal, || false, move || {
+                .child(btn_str("导出附件", Kind::Filter, || false, move || {
                     ctl.export_attachments()
                 })),
         )

@@ -1364,24 +1364,13 @@ fn sub_label(text_value: &'static str) -> AnyElement {
     text(text_value)
         .text_size(px(FS_LABEL))
         .flex_shrink_0()
-        .text_color(move || theme().muted_foreground)
+        .text_color(move || crate::ui::ink_secondary())
         .into_element()
 }
 
 /// 筛选行（旧 `.expense-filter`）。
 fn filter_bar(ctl: Ctl) -> AnyElement {
-    view()
-        .flex_row()
-        .items_center()
-        .flex_wrap()
-        .gap(px(6.0))
-        .px(px(12.0))
-        .py(px(8.0))
-        .flex_shrink_0()
-        .rounded(px(8.0))
-        .border(px(1.0))
-        .border_color(move || theme().border)
-        .bg(move || theme().muted.opacity(0.5))
+    crate::ui::filter_bar()
         .child(sub_label("关键词:"))
         .child(
             view()

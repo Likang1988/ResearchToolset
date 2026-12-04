@@ -649,7 +649,7 @@ fn error_box(msg: Signal<Option<SharedString>>) -> AnyElement {
 fn sub_label(s: &'static str) -> AnyElement {
     text(s)
         .text_size(px(13.0))
-        .text_color(move || theme().muted_foreground)
+        .text_color(move || crate::ui::ink_secondary())
         .into_element()
 }
 
@@ -1252,13 +1252,13 @@ fn logs_body(ctl: Ctl) -> AnyElement {
             .child(crate::ui::date_input(ctl.f_start, "YYYY-MM-DD", 120.0))
             .child(sub_label("至"))
             .child(crate::ui::date_input(ctl.f_end, "YYYY-MM-DD", 120.0))
-            .child(tbtn("重置", Kind::Normal, || false, {
+            .child(tbtn("重置", Kind::Filter, || false, {
                 let ctl = ctl;
                 move || ctl.reset_filters()
             }))
             // 旧 .filter-actions { margin-left: auto } → 弹性垫开
             .child(view().flex_1().min_w(px(0.0)))
-            .child(tbtn("清理旧日志", Kind::Normal, {
+            .child(tbtn("清理旧日志", Kind::Filter, {
                 let ctl = ctl;
                 move || ctl.prune_busy.get()
             }, {

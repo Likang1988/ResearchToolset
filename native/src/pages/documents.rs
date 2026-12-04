@@ -105,6 +105,7 @@ fn enum_select(
     items: &[&'static str],
     width: f32,
     a11y: &'static str,
+    h: f32,
 ) -> impl IntoElement {
     let sel_items: Vec<SelectItem> = items.iter().map(|t| SelectItem::new(*t, *t)).collect();
     select().popup_class(crate::ui::POPUP_CLASS)
@@ -133,7 +134,7 @@ fn enum_select(
             view()
                 .w(px(width))
                 .min_w(px(width))
-                .h(px(30.0))
+                .h(px(h))
                 .flex_row()
                 .items_center()
                 .justify_between()
@@ -1054,7 +1055,7 @@ fn form_dialog(ctx: Ctx) -> AnyElement {
                 ))
                 .child(ui::form_row(
                     "文档类型",
-                    enum_select(ctx.f_type, &type_items(), 200.0, "文档类型"),
+                    enum_select(ctx.f_type, &type_items(), 200.0, "文档类型", 30.0),
                 ))
                 .child(ui::form_row(
                     "版 本 号",
@@ -1276,34 +1277,40 @@ pub fn Page() -> impl IntoElement {
         )
         // 筛选行
         .child(
-            view()
-                .flex_row()
-                .items_center()
-                .gap_2()
+            crate::ui::filter_bar()
                 .child(
                     text("关键词:")
                         .text_size(px(13.0))
-                        .text_color(move || theme().muted_foreground),
+                        .text_color(move || crate::ui::ink_secondary()),
                 )
-                .child(text_box("按名称/描述/关键词搜索", ctx.keyword, 220.0))
+                .child(text_box("按名称/描述/关键词搜索", ctx.keyword, 220.0).h(px(crate::ui::FILTER_FIELD_H)))
                 .child(
                     text("类型:")
                         .text_size(px(13.0))
-                        .text_color(move || theme().muted_foreground),
+                        .text_color(move || crate::ui::ink_secondary()),
                 )
                 .child(enum_select(
                     ctx.filter_type,
                     &type_items(),
                     140.0,
                     "文档类型筛选",
+                    crate::ui::FILTER_FIELD_H,
                 ))
-                .child(ui::ghost_button("重置筛选", move || {
+                .child(ui::btn_str("重置筛选", ui::Kind::Filter, || false, move || {
                     reset_ctx.keyword.set(String::new());
                     reset_ctx.filter_type.set(ALL_TYPE.to_string());
                 }))
                 .child(view().flex_1())
-                .child(ui::ghost_button("导出信息", move || export_excel(ctx)))
-                .child(ui::ghost_button("导出附件", move || export_attachments(ctx))),
+                // 旧 `.filter-actions{margin-left:auto;gap:8px}`
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .flex_shrink_0()
+                        .child(ui::btn_str("导出信息", ui::Kind::Filter, || false, move || export_excel(ctx)))
+                        .child(ui::btn_str("导出附件", ui::Kind::Filter, || false, move || export_attachments(ctx))),
+                ),
         )
         // 表格（旧 `.table-frame`：1px --border + radius 8 + 无底色；滚动在里面的 scroll()）
         .child(

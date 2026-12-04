@@ -235,6 +235,33 @@ pub fn selected_tint() -> AdaptiveColor {
     accent().opacity(0.1)
 }
 
+/// 页面/筛选条底色（旧 `--bg`：浅 #f5f5f5 / 深 #1f2123）。⚠️ 不是 `theme().background`（NSH neutral 是白），
+/// 也不是 `theme().muted.opacity(x)`（此前 4 页各调一档，全是自创）。
+pub fn page_bg() -> AdaptiveColor {
+    adaptive(0xF5_F5F5, 0x1F_2123)
+}
+
+/// 筛选条内控件高度（旧条内 input/select **没写 height**，UA 字号 13.33 + padding 4·6 + 边框 ≈ 自然高 27–28
+/// → 全站钉 28；此前 28/30/32 三档混用，30/32 是表单档/自创档被抄进了筛选条）。
+pub const FILTER_FIELD_H: f32 = 28.0;
+
+/// 筛选条容器（旧 `.expense-filter` 全站唯一一套：`--bg` 底 / gap 6 / padding 8·12 / 1px --border / radius 8 / 可换行）。
+/// 条内控件 = `FILTER_FIELD_H` 高、圆角随全站控件 4；条内按钮 = `Kind::Filter`（旧 `4px 10px`，`.filter-actions` 区 `4px 12px`）。
+pub fn filter_bar() -> View {
+    view()
+        .flex_row()
+        .items_center()
+        .flex_wrap()
+        .gap(px(6.0))
+        .px(px(12.0))
+        .py(px(8.0))
+        .flex_shrink_0()
+        .rounded(move || theme().radius)
+        .border(px(1.0))
+        .border_color(move || theme().border)
+        .bg(move || page_bg())
+}
+
 /// 表头底（旧 `--header-bg`）。
 pub fn head_bg() -> AdaptiveColor {
     adaptive(0xEE_EEEE, 0x2E_30_33)
