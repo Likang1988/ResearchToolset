@@ -741,7 +741,7 @@ fn field(
     placeholder: &'static str,
     decimal: bool,
     readonly: impl Fn() -> bool + Clone + 'static,
-) -> AnyElement {
+) -> Input {
     let ro_bg = readonly.clone();
     let mut el = input()
         .value({
@@ -784,7 +784,7 @@ fn field(
     if decimal {
         el = el.keyboard_type(KeyboardType::Decimal).text_right();
     }
-    el.into_element()
+    el
 }
 
 /// 上标签下控件（旧 .form-group）。
@@ -3847,6 +3847,26 @@ fn copy_file(source: &std::path::Path, dest: &std::path::Path) -> Result<(), Str
 
 // ───────────────────────── 弹窗 1：预算表单（560） ─────────────────────────
 
+/// 旧表单体是 `<form onSubmit>`：单行框里回车 = 点「保存」；`<textarea>` 里回车是换行，不接（date 走日历弹层，同样不接）。
+fn submit_budget_by_enter(ctl: Ctl) {
+    if ctl.budget_busy() {
+        return;
+    }
+    if let Some(f) = ctl.budget_form() {
+        ctl.submit_budget(f);
+    }
+}
+
+/// 同上（支出表单）。
+fn submit_expense_by_enter(ctl: Ctl) {
+    if ctl.expense_busy() {
+        return;
+    }
+    if let Some(Dlg::Expense(f)) = ctl.dlg.get_untracked() {
+        ctl.submit_expense(f);
+    }
+}
+
 fn budget_dialog(ctl: Ctl) -> AnyElement {
     let Some(form) = ctl.budget_form() else {
         return view().into_element();
@@ -3923,7 +3943,8 @@ fn budget_dialog(ctl: Ctl) -> AnyElement {
                             "2024",
                             true,
                             move || is_edit,
-                        )),
+                        )
+                        .on_submit(move |_: &str| submit_budget_by_enter(ctl))),
                 ),
         );
         if is_edit {
@@ -4020,6 +4041,7 @@ fn budget_table(ctl: Ctl, _is_total: bool) -> AnyElement {
                         true,
                         || false,
                     )
+                    .on_submit(move |_: &str| submit_budget_by_enter(ctl))
                     .into_element(),
                     1.0,
                 ))
@@ -4121,7 +4143,8 @@ fn budget_grid(ctl: Ctl) -> AnyElement {
                                         "0.00",
                                         true,
                                         || false,
-                                    ),
+                                    )
+                                    .on_submit(move |_: &str| submit_budget_by_enter(ctl)),
                                 )
                                 .into_element(),
                                 1.0,
@@ -4556,7 +4579,8 @@ fn expense_dialog(ctl: Ctl) -> AnyElement {
                 "请输入开支内容",
                 false,
                 || false,
-            ),
+            )
+            .on_submit(move |_: &str| submit_expense_by_enter(ctl)),
         ))
         .child(f_row(
             "规格型号",
@@ -4566,7 +4590,8 @@ fn expense_dialog(ctl: Ctl) -> AnyElement {
                 "可选",
                 false,
                 || false,
-            ),
+            )
+            .on_submit(move |_: &str| submit_expense_by_enter(ctl)),
         ))
         .child(f_row(
             "供应商",
@@ -4576,7 +4601,8 @@ fn expense_dialog(ctl: Ctl) -> AnyElement {
                 "可选",
                 false,
                 || false,
-            ),
+            )
+            .on_submit(move |_: &str| submit_expense_by_enter(ctl)),
         ))
         .child(f_row(
             "报账金额（元） *",
@@ -4586,7 +4612,8 @@ fn expense_dialog(ctl: Ctl) -> AnyElement {
                 "单位：元",
                 true,
                 || false,
-            ),
+            )
+            .on_submit(move |_: &str| submit_expense_by_enter(ctl)),
         ))
         .child(f_row(
             "报账日期 *",
@@ -4607,7 +4634,8 @@ fn expense_dialog(ctl: Ctl) -> AnyElement {
                 "可选",
                 false,
                 || false,
-            ),
+            )
+            .on_submit(move |_: &str| submit_expense_by_enter(ctl)),
         ))
         .child(voucher_field(ctl));
     let mut footer: Vec<AnyElement> = Vec::new();

@@ -365,7 +365,7 @@ fn field(
     placeholder: &'static str,
     multiline: bool,
     height: f32,
-) -> AnyElement {
+) -> Input {
     let mut el = input()
         .value({
             let get = get.clone();
@@ -389,7 +389,7 @@ fn field(
     } else {
         el = el.h(px(height));
     }
-    el.into_element()
+    el
 }
 
 /// 上标签下控件（旧 `.form-group`）。
@@ -1838,6 +1838,13 @@ fn att_field(ctl: Ctl) -> AnyElement {
 }
 
 /// 活动表单弹窗（旧 `ActivityFormDialog`，宽 560）。
+/// 旧表单体是 `<form onSubmit>`：单行框里回车 = 点「保存」；`<textarea>` 里回车是换行，不接（date 走日历弹层，同样不接）。
+fn submit_by_enter(ctl: Ctl) {
+    if !ctl.form_busy() {
+        ctl.submit_form();
+    }
+}
+
 fn form_dialog(ctl: Ctl) -> AnyElement {
     let Some(f) = ctl.form.get_untracked() else {
         return view().into_element();
@@ -1859,7 +1866,8 @@ fn form_dialog(ctl: Ctl) -> AnyElement {
         ))
         .child(f_row(
             "活动名称 *",
-            field(g(ctl, |f| f.name.clone()), s(ctl, |f, v| f.name = v), "请输入活动名称，必填", false, 30.0),
+            field(g(ctl, |f| f.name.clone()), s(ctl, |f, v| f.name = v), "请输入活动名称，必填", false, 30.0)
+                .on_submit(move |_: &str| submit_by_enter(ctl)),
         ))
         .child(f_row(
             "活动类型",
@@ -1883,7 +1891,8 @@ fn form_dialog(ctl: Ctl) -> AnyElement {
         ))
         .child(f_row(
             "主办方",
-            field(g(ctl, |f| f.organizer.clone()), s(ctl, |f, v| f.organizer = v), "请输入主办方", false, 30.0),
+            field(g(ctl, |f| f.organizer.clone()), s(ctl, |f, v| f.organizer = v), "请输入主办方", false, 30.0)
+                .on_submit(move |_: &str| submit_by_enter(ctl)),
         ))
         .child(
             view()
@@ -1912,7 +1921,8 @@ fn form_dialog(ctl: Ctl) -> AnyElement {
         )
         .child(f_row(
             "活动地点",
-            field(g(ctl, |f| f.location.clone()), s(ctl, |f, v| f.location = v), "请输入活动地点", false, 30.0),
+            field(g(ctl, |f| f.location.clone()), s(ctl, |f, v| f.location = v), "请输入活动地点", false, 30.0)
+                .on_submit(move |_: &str| submit_by_enter(ctl)),
         ))
         .child(f_row(
             "参与人员",

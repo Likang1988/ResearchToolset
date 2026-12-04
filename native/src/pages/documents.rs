@@ -1069,16 +1069,23 @@ fn form_dialog(ctx: Ctx) -> AnyElement {
                 .child(crate::ui::form_error(move || ctx.f_err.get()))
                 .child(ui::form_row(
                     "文档名称 *",
-                    text_box("请输入文档名称，必填", ctx.f_name, 460.0),
+                    // 旧表单体是 `<form onSubmit>`：单行框回车 = 点「保存」
+                    text_box("请输入文档名称，必填", ctx.f_name, 460.0)
+                        .on_submit(move |_: &str| submit_form(ctx)),
                 ))
                 .child(ui::form_row(
                     "文档类型",
                     enum_select(ctx.f_type, &type_items(), 200.0, "文档类型"),
                 ))
-                .child(ui::form_row("版 本 号", text_box("请输入版本号", ctx.f_version, 460.0)))
+                .child(ui::form_row(
+                    "版 本 号",
+                    text_box("请输入版本号", ctx.f_version, 460.0)
+                        .on_submit(move |_: &str| submit_form(ctx)),
+                ))
                 .child(ui::form_row(
                     "关 键 词",
-                    text_box("请输入关键词（用逗号分隔）", ctx.f_keywords, 460.0),
+                    text_box("请输入关键词（用逗号分隔）", ctx.f_keywords, 460.0)
+                        .on_submit(move |_: &str| submit_form(ctx)),
                 ))
                 .child(ui::form_row("文档描述", text_area("请输入文档描述", ctx.f_desc, 460.0)))
                 .child(ui::form_row("选择文件", file_row(ctx))),

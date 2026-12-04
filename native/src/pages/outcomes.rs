@@ -408,7 +408,7 @@ fn field(
     size: f32,
     multiline: bool,
     readonly: impl Fn() -> bool + Clone + 'static,
-) -> AnyElement {
+) -> Input {
     let ro_bg = readonly.clone();
     let mut el = input()
         .value({
@@ -451,7 +451,7 @@ fn field(
     if multiline {
         el = el.multiline(true);
     }
-    el.into_element()
+    el
 }
 
 /// 上标签下控件（旧 `.form-group`：列排 gap 4，label 12px --text-secondary）。
@@ -1704,6 +1704,13 @@ fn table_body(ctl: Ctl) -> Vec<AnyElement> {
 }
 
 /// 成果表单弹窗（旧 `OutcomeFormDialog`，560 宽；无附件字段、无文件选择器）。
+/// 旧表单体是 `<form onSubmit>`：单行框里回车 = 点「保存」；`<textarea>` 里回车是换行，不接（date 走日历弹层，同样不接）。
+fn submit_by_enter(ctl: Ctl) {
+    if !busy_now(ctl) {
+        ctl.submit_form();
+    }
+}
+
 fn form_dialog(ctl: Ctl) -> AnyElement {
     let Some(form) = ctl.form() else {
         return view().into_element();
@@ -1731,7 +1738,8 @@ fn form_dialog(ctl: Ctl) -> AnyElement {
                 12.0,
                 false,
                 move || false,
-            ),
+            )
+            .on_submit(move |_: &str| submit_by_enter(ctl)),
         ))
         .child(f_row(
             "成果类型",
@@ -1843,7 +1851,8 @@ fn form_dialog(ctl: Ctl) -> AnyElement {
                 12.0,
                 false,
                 move || false,
-            ),
+            )
+            .on_submit(move |_: &str| submit_by_enter(ctl)),
         ))
         .child(f_row(
             "成果描述",
