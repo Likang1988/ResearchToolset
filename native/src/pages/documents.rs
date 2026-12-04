@@ -185,13 +185,10 @@ fn toggle_id(sel: Signal<Vec<i64>>, id: i64) {
     });
 }
 
-/// 表格单元格：`grow` 时 flex_1+min_w(width)，否则定宽不可缩。
+/// 表格单元格（皮 = `ui::cell`，旧 `tbody td` 12px / pad 4·8 / 下分隔线 / min_h 32；
+/// 本页只管列宽：`grow` 时 flex_1+min_w(width)，否则定宽不可缩）。
 fn cell(value: String, width: f32, grow: bool) -> View {
-    let v = view().overflow_hidden().child(
-        text(value)
-            .text_size(px(13.0))
-            .text_color(move || theme().foreground),
-    );
+    let v = crate::ui::cell(value, crate::ui::Td::left());
     if grow {
         v.flex_1().min_w(px(width))
     } else {
@@ -199,14 +196,11 @@ fn cell(value: String, width: f32, grow: bool) -> View {
     }
 }
 
-/// 表头单元格（与 cell 同宽规则）。
-fn head_cell(label: &'static str, width: f32, grow: bool) -> View {
-    let v = view().overflow_hidden().child(
-        text(label)
-            .text_size(px(13.0))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(move || theme().muted_foreground),
-    );
+/// 表头单元格（皮 = `ui::head_cell`，旧 `thead th`：12px/**500**/pad 8/列间右竖线/**居中**——
+/// 旧 th 不写 text-align 就是浏览器默认居中，此前本页是 13px 半粗左对齐，属抄漏）。`last` = 末列去右竖线。
+fn head_cell(label: &'static str, width: f32, grow: bool, last: bool) -> View {
+    let h = crate::ui::Head::default();
+    let v = crate::ui::head_cell(label, if last { h.last() } else { h });
     if grow {
         v.flex_1().min_w(px(width))
     } else {
@@ -1119,41 +1113,37 @@ fn table_body(ctx: Ctx) -> AnyElement {
         let all_on = !all_ids.is_empty() && all_ids.iter().all(|id| sel.contains(id));
         let mut out: Vec<AnyElement> = vec![
             // 表头
-            view()
-                .flex_row()
-                .items_center()
-                .gap_2()
-                .px_2()
-                .py(px(8.0))
-                .border_b(px(1.0))
-                .border_color(move || theme().border)
-                .bg(move || theme().muted)
-                .child(check_box(all_on, {
-                    let s = ctx.selected;
-                    let ids = all_ids.clone();
-                    move || s.set(if all_on { Vec::new() } else { ids.clone() })
-                }))
-                .child(head_cell("文档名称", 200.0, true))
-                .child(head_cell("类型", 90.0, false))
-                .child(head_cell("版本", 70.0, false))
-                .child(head_cell("关键词", 140.0, true))
-                .child(head_cell("上传时间", 140.0, false))
-                .child(head_cell("描述", 220.0, true))
-                .child(head_cell("文档附件", 96.0, false))
-                .into_element(),
+            ui::head_row(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .child(
+                        ui::head_box(
+                            check_box(all_on, {
+                                let s = ctx.selected;
+                                let ids = all_ids.clone();
+                                move || s.set(if all_on { Vec::new() } else { ids.clone() })
+                            })
+                            .into_element(),
+                            crate::ui::Head::default(),
+                        )
+                        .w(px(40.0))
+                        .min_w(px(40.0))
+                        .flex_shrink(0.0),
+                    )
+                    .child(head_cell("文档名称", 200.0, true, false))
+                    .child(head_cell("类型", 90.0, false, false))
+                    .child(head_cell("版本", 70.0, false, false))
+                    .child(head_cell("关键词", 140.0, true, false))
+                    .child(head_cell("上传时间", 140.0, false, false))
+                    .child(head_cell("描述", 220.0, true, false))
+                    .child(head_cell("文档附件", 96.0, false, true)),
+            )
+            .into_element(),
         ];
         if rows.is_empty() {
             out.push(
-                view()
-                    .items_center()
-                    .justify_center()
-                    .py(px(48.0))
-                    .child(
-                        text("暂无文档记录")
-                            .text_size(px(14.0))
-                            .text_color(move || theme().muted_foreground),
-                    )
-                    .into_element(),
+                ui::empty_row("暂无文档记录").into_element(),
             );
         }
         for row in rows {
@@ -1165,13 +1155,16 @@ fn table_body(ctx: Ctx) -> AnyElement {
                 view()
                     .flex_row()
                     .items_center()
-                    .gap_2()
-                    .px_2()
-                    .py(px(7.0))
-                    .border_b(px(1.0))
-                    .border_color(move || theme().border)
                     .hover(|s| s.bg(move || crate::ui::hover_bg()))
-                    .child(check_box(checked, move || toggle_id(sel_sig, id)))
+                    .child(
+                        ui::cell_box(
+                            check_box(checked, move || toggle_id(sel_sig, id)).into_element(),
+                            crate::ui::Td::center(),
+                        )
+                        .w(px(40.0))
+                        .min_w(px(40.0))
+                        .flex_shrink(0.0),
+                    )
                     .child(cell(d.name.clone(), 200.0, true))
                     .child(cell(d.doc_type.clone(), 90.0, false))
                     .child(cell(d.version.clone().unwrap_or_default(), 70.0, false))
@@ -1193,8 +1186,9 @@ fn table_body(ctx: Ctx) -> AnyElement {
         }
         out.push(
             text(format!("共 {count} 条"))
-                .text_size(px(12.5))
-                .text_color(move || theme().muted_foreground)
+                .text_size(px(12.0))
+                .text_color(move || ui::ink_secondary())
+                .px_2()
                 .into_element(),
         );
         out
@@ -1326,13 +1320,9 @@ pub fn Page() -> impl IntoElement {
                 .child(ui::ghost_button("导出信息", move || export_excel(ctx)))
                 .child(ui::ghost_button("导出附件", move || export_attachments(ctx))),
         )
-        // 表格（卡片 + 纵向滚动）
+        // 表格（旧 `.table-frame`：1px --border + radius 8 + 无底色；滚动在里面的 scroll()）
         .child(
-            ui::card()
-                .flex_1()
-                .min_h(px(0.0))
-                .overflow_hidden()
-                .child(scroll().flex_1().min_h(px(0.0)).child(table_body(ctx))),
+            ui::table_frame(false).child(scroll().flex_1().min_h(px(0.0)).child(table_body(ctx))),
         )
         // 附件动作窗
         .child(att_menu_layer(ctx))

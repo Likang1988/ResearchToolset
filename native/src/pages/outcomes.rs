@@ -598,83 +598,47 @@ fn grid_row(cells: Vec<AnyElement>, tpl: &str, height: f32) -> View {
         .items_center()
         .gap_0()
         .w_full()
-        .h(px(height))
+        // 旧 `tbody td{height:32px}` 在表格里是**下限**语义 → min_h（死高会把两行中文截掉）
+        .min_h(px(height))
         .flex_shrink_0()
         .child(cells)
 }
 
-/// grid 表头行（旧 thead tr：--header-bg + 1px 下边线）。
+/// grid 表头行（旧 thead tr）。底色 = `ui::head_bg()`（旧 `--header-bg` #EEE/#2E3033）；
+/// 此前用 `theme().muted`（NSH neutral #F7F7F7）偏浅一档。
 fn grid_head(cells: Vec<AnyElement>, tpl: &str) -> View {
-    grid_row(cells, tpl, 32.0)
-        .bg(move || theme().muted)
-        .border_b(px(1.0))
-        .border_color(move || theme().border)
+    crate::ui::head_row(grid_row(cells, tpl, crate::ui::ROW_MIN_H))
 }
 
 /// grid 表头格（旧 th：12px / --text-secondary / 居中 / 列间 1px 右分隔线；
 /// `last` = 旧 `th:last-child { border-right: none }`）。
 fn g_head(label: impl IntoReactive<SharedString> + 'static, last: bool) -> AnyElement {
-    view()
-        .flex_row()
-        .items_center()
-        .justify_center()
-        .px_2()
-        .min_w(px(0.0))
-        .overflow_hidden()
-        .border_r(px(1.0))
-        .border_color(move || theme().border)
-        .when(last, |v| v.border_r(px(0.0)))
-        .child(
-            text(label)
-                .truncate()
-                .text_size(px(12.0))
-                .text_color(move || theme().muted_foreground),
-        )
-        .into_element()
+    let h = crate::ui::Head::default();
+    crate::ui::head_cell(label, if last { h.last() } else { h }).into_element()
 }
 
 /// 表头/数据行里的勾选框格（居中，带列分隔线）。
 fn g_head_box(inner: AnyElement, last: bool) -> AnyElement {
-    view()
-        .flex_row()
-        .items_center()
-        .justify_center()
-        .min_w(px(0.0))
-        .border_r(px(1.0))
-        .border_color(move || theme().border)
-        .when(last, |v| v.border_r(px(0.0)))
-        .child(inner)
-        .into_element()
+    let h = crate::ui::Head::default();
+    crate::ui::head_box(inner, if last { h.last() } else { h }).into_element()
 }
 
 /// grid 数据格（旧 td：12px、padding 4/8、默认左对齐、溢出省略）。
 fn g_cell(value: impl IntoReactive<SharedString> + 'static) -> AnyElement {
-    view()
-        .flex_row()
-        .items_center()
-        .px_2()
-        .min_w(px(0.0))
-        .overflow_hidden()
-        .child(
-            text(value)
-                .truncate()
-                .text_size(px(12.0))
-                .text_color(move || theme().foreground),
-        )
-        .into_element()
+    // 行分隔线画在 grid 行上（旧是逐 td 画，等价）→ 格子自己不再画
+    crate::ui::cell(value, crate::ui::Td::left().line(false)).into_element()
 }
 
 /// grid 容器格（放勾选框 / 附件按钮等非文本内容；`center` = 旧 `.voucher-cell` 居中，
 /// `relative` = 旧 `.voucher-cell{position:relative}` 给弹出菜单当定位父）。
 fn g_box(content: AnyElement, center: bool, relative: bool) -> AnyElement {
-    view()
-        .flex_row()
-        .items_center()
-        .min_w(px(0.0))
-        .when(center, |v| v.justify_center())
-        .when(relative, |v| v.relative())
-        .child(content)
-        .into_element()
+    let t = if center {
+        crate::ui::Td::center()
+    } else {
+        crate::ui::Td::left()
+    };
+    let v = crate::ui::cell_box(content, t.line(false));
+    v.when(relative, |v| v.relative()).into_element()
 }
 
 /// 旧 `.table-frame`：flex:1 / min-height:0 / 1px 边框 / 圆角 / 内部滚动。
@@ -1559,7 +1523,7 @@ fn outcome_row(ctl: Ctl, o: OutcomeVm, last: bool) -> AnyElement {
     .when(!last, |v| {
         v.border_b(px(1.0)).border_color(move || theme().border.opacity(0.4))
     })
-    .hover(|s| s.bg(move || theme().muted.opacity(0.35)))
+    .hover(|s| s.bg(move || crate::ui::hover_bg()))
     .into_element()
 }
 

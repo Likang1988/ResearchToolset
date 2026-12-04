@@ -753,71 +753,44 @@ fn col_flex(col: usize) -> (f32, bool) {
     }
 }
 
-fn head_cell(label: &'static str, right: bool) -> AnyElement {
-    let (w, _) = if right {
-        (0.0, true)
+fn head_cell(label: &'static str, right: bool, last: bool) -> AnyElement {
+    // 皮 = `ui::head_cell`（旧 `thead th`：pad 8 + 列间右竖线 + 500 + `--text-secondary`）；
+    // 本页此前**没有内衬也没有竖线**（旧版每列之间有 1px 线）
+    let place = if right {
+        crate::ui::Place::Right
     } else {
-        (1.0, false)
+        crate::ui::Place::Center
     };
-    let _ = w;
-    view()
-        .flex_row()
-        .items_center()
-        .when(right, |v| v.justify_end())
-        .when(!right, |v| v.justify_center())
-        .child(
-            text(label)
-                .text_size(px(12.0))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(move || theme().muted_foreground),
-        )
-        .into_element()
+    let h = crate::ui::Head::at(place);
+    crate::ui::head_cell(label, if last { h.last() } else { h }).into_element()
 }
 
 fn table_card(ctl: Ctl, rows: Vec<RowVm>) -> AnyElement {
-    let head = view()
-        .flex_row()
-        .items_center()
-        .h(px(32.0))
-        .flex_shrink(0.0)
-        .bg(move || theme().muted)
-        .border_b(px(1.0))
-        .border_color(move || theme().border)
-        .child(view().w(px(40.0)))
-        .child(COLS.iter().enumerate().map(|(i, (label, right))| {
-            let (w, _) = col_flex(i);
-            let cell = if w > 0.0 {
-                view().flex_grow(w).flex_shrink(1.0).basis(px(0.0)).min_w(px(88.0))
-            } else {
-                view().w(px(if *right { 116.0 } else { 108.0 })).flex_shrink(0.0)
-            };
-            cell.child(head_cell(label, *right)).into_element()
-        }));
-
-    let body = if rows.is_empty() {
+    let head = crate::ui::head_row(
         view()
-            .w_full()
             .flex_row()
             .items_center()
-            .justify_center()
-            .py(px(24.0))
-            .child(
-                text("无匹配项目")
-                    .text_size(px(13.5))
-                    .text_color(move || theme().muted_foreground),
-            )
-            .into_element()
+            .min_h(px(crate::ui::ROW_MIN_H))
+            .child(view().w(px(40.0)))
+            .child(COLS.iter().enumerate().map(|(i, (label, right))| {
+                let (w, _) = col_flex(i);
+                let cell = if w > 0.0 {
+                    view().flex_grow(w).flex_shrink(1.0).basis(px(0.0)).min_w(px(88.0))
+                } else {
+                    view().w(px(if *right { 116.0 } else { 108.0 })).flex_shrink(0.0)
+                };
+                cell.child(head_cell(label, *right, i + 1 == COLS.len()))
+                    .into_element()
+            })),
+    );
+
+    let body = if rows.is_empty() {
+        crate::ui::empty_row("无匹配项目").into_element()
     } else {
         each(move || rows.clone(), |r| r.id, move |row, _i| row_node(ctl, row)).into_element()
     };
 
-    view()
-        .flex_1()
-        .min_h(px(0.0))
-        .rounded(move || theme().radius)
-        .border(px(1.0))
-        .border_color(move || theme().border)
-        .overflow_hidden()
+    crate::ui::table_frame(false)
         .child(head)
         .child(scroll().flex_1().min_h(px(0.0)).child(body))
         .into_element()
@@ -832,10 +805,11 @@ fn row_node(ctl: Ctl, row: ReadSignal<RowVm>) -> AnyElement {
         .py_1()
         .w_full()
         .border_b(px(1.0))
-        .border_color(move || theme().border.opacity(0.45))
+        .border_color(move || crate::ui::row_line())
         .hover(|s| s.bg(move || crate::ui::hover_bg()))
         .style_when(move || ctl.selected.get() == id, |s| {
-            s.bg(move || crate::ui::row_selected())
+            // 旧 `.data-table tr.selected-row` = `--selected`（10% 蓝），不是 #cfe3f5 实色档
+            s.bg(move || crate::ui::selected_tint())
         })
         .active(|s| s.opacity(crate::ui::PRESS_OPACITY))
         .on_press(move || ctl.selected.set(id))
@@ -855,7 +829,7 @@ fn row_node(ctl: Ctl, row: ReadSignal<RowVm>) -> AnyElement {
                 view().w(px(if *right { 116.0 } else { 108.0 })).flex_shrink(0.0)
             };
             let rr = row;
-            cell.child(
+            cell.px_2().child(
                 text(move || {
                     let r = rr.get();
                     if i == 6 {
@@ -864,7 +838,7 @@ fn row_node(ctl: Ctl, row: ReadSignal<RowVm>) -> AnyElement {
                         r.cell(i)
                     }
                 })
-                .text_size(px(13.0))
+                .text_size(px(crate::ui::FS_CELL))
                 .text_color(move || theme().foreground)
                 .text_right()
                 .tabular_nums()

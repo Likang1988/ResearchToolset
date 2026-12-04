@@ -630,40 +630,27 @@ fn grid_row(cells: Vec<AnyElement>, template: &str, height: f32) -> View {
         .gap_0()
         .w_full()
         .min_w(px(NATURAL_MIN))
-        .h(px(height))
+        // 旧 `tbody td{height:32px}` = 下限语义 → min_h
+        .min_h(px(height))
         .flex_shrink_0()
         .child(cells)
 }
 
 /// grid 表头行（旧 `thead tr`：`--header-bg` 底 + 下 1px 边线；sticky 由「表头不进滚动区」实现）。
 fn grid_head(cells: Vec<AnyElement>, template: &str) -> View {
-    grid_row(cells, template, 32.0)
-        .bg(adaptive(0xEEEEEE, 0x2E3033))
-        .border_b(px(1.0))
-        .border_color(move || theme().border)
+    crate::ui::head_row(grid_row(cells, template, crate::ui::ROW_MIN_H))
 }
 
 /// grid 表头格（旧 th：12px `--text-secondary`、weight 500、padding 8、右 1px 分隔线）。
 fn g_head(label: &'static str, first: bool, last: bool, center: bool) -> AnyElement {
-    view()
-        .flex_row()
-        .items_center()
-        .px_2()
-        .min_w(px(0.0))
-        .overflow_hidden()
-        .when(center, |v| v.justify_center())
-        .when(!center, |v| v.justify_start())
-        .when(first, |v| v.justify_center())
-        .border_r(px(1.0))
-        .border_color(move || theme().border)
-        .when(last, |v| v.border_r(px(0.0)))
-        .child(
-            text(label)
-                .truncate()
-                .text_size(px(FS_HEAD))
-                .text_color(move || theme().muted_foreground),
-        )
-        .into_element()
+    // 旧 `thead th`：居中 + 12px/**500**/pad 8/右竖线（末列无）；本页此前漏了字重
+    let place = if first || center {
+        crate::ui::Place::Center
+    } else {
+        crate::ui::Place::Left
+    };
+    let h = crate::ui::Head::at(place);
+    crate::ui::head_cell(label, if last { h.last() } else { h }).into_element()
 }
 
 /// grid 数据格（旧 td：13px、padding 4/8、下 1px 分隔线；`center` = 居中）。
@@ -671,36 +658,23 @@ fn g_cell(
     value: impl IntoReactive<SharedString> + 'static,
     center: bool,
 ) -> AnyElement {
-    view()
-        .flex_row()
-        .items_center()
-        .px_2()
-        .min_w(px(0.0))
-        .overflow_hidden()
-        .when(center, |v| v.justify_center())
-        .border_b(px(1.0))
-        .border_color(move || theme().border.opacity(0.4))
-        .child(
-            text(value)
-                .truncate()
-                .text_size(px(FS_CELL))
-                .text_color(move || theme().foreground),
-        )
-        .into_element()
+    // 旧 `tbody td`：12px（本页原用 FS_CELL=13）/ pad 4·8 / 下分隔线 rgba(0,0,0,.04)
+    let t = if center {
+        crate::ui::Td::center()
+    } else {
+        crate::ui::Td::left()
+    };
+    crate::ui::cell(value, t).into_element()
 }
 
 /// grid 容器格（勾选 / 附件按钮等非文本内容）。
 fn g_box(content: AnyElement, center: bool) -> AnyElement {
-    view()
-        .flex_row()
-        .items_center()
-        .min_w(px(0.0))
-        .overflow_hidden()
-        .when(center, |v| v.justify_center())
-        .border_b(px(1.0))
-        .border_color(move || theme().border.opacity(0.4))
-        .child(content)
-        .into_element()
+    let t = if center {
+        crate::ui::Td::center()
+    } else {
+        crate::ui::Td::left()
+    };
+    crate::ui::cell_box(content, t).into_element()
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

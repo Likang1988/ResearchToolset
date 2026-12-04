@@ -10,6 +10,7 @@ use nsh_base::{
     TooltipElement,
 };
 use nsh_core::prelude::*;
+use nsh_core::LineHeight;
 /// 浮层（select 弹层 / tooltip 气泡）的统一 class。
 ///
 /// ⚠️ 纯 Rust 组件模式下 NSH 的浮层**没有任何默认底色**：不给 class 就是透明的，
@@ -225,6 +226,13 @@ pub fn hover_bg() -> AdaptiveColor {
 /// 选中行底（旧 `--row-selected-bg`）。**hover 不得覆盖选中**：行皮里选中分支要排在 hover 前/后都用它。
 pub fn row_selected() -> AdaptiveColor {
     adaptive(0xCF_E3_F5, 0x1D_3A_55)
+}
+
+/// 选中行的淡蓝底（旧 `.data-table tr.selected-row{background:var(--selected)}`：浅 rgba(0,120,212,.10)）。
+/// ⚠️ 与 `row_selected()`（旧 `--row-selected-bg` #cfe3f5 实色 + 左 3px 条，预算树 / 预算编制用）是**两个档**，别合并。
+/// 深色档旧值是 rgba(76,194,255,.16)；`.opacity()` 是乘算，拿不到分档透明度 → 深浅都取 .10（差 0.06，肉眼一档内）。
+pub fn selected_tint() -> AdaptiveColor {
+    accent().opacity(0.1)
 }
 
 /// 表头底（旧 `--header-bg`）。
@@ -487,20 +495,6 @@ pub fn danger_button(label: &'static str, on_press: impl Fn() + 'static) -> AnyE
     btn_str(label, Kind::Danger, || false, on_press)
 }
 
-/// 小徽章（状态标签）。
-pub fn badge(label: impl IntoReactive<SharedString>, bg: impl IntoReactive<AdaptiveColor>) -> View {
-    view()
-        .px_2()
-        .py(px(2.0))
-        .rounded(px(999.0))
-        .bg(bg)
-        .child(
-            text(label)
-                .text_size(px(12.0))
-                .text_color(move || theme().secondary_foreground),
-        )
-}
-
 /// 表单行：上标签下控件。
 pub fn form_row(label: &'static str, field: impl IntoElement) -> View {
     view()
@@ -519,21 +513,10 @@ pub fn empty_state(msg: &'static str) -> View {
         .flex_1()
         .items_center()
         .justify_center()
-        .py(px(48.0))
+        .py(px(40.0))
         .child(
-            text(msg)
-                .text_size(px(14.0))
-                .text_color(move || theme().muted_foreground),
+            text(msg).text_size(px(FS_CELL)).text_color(ink_muted),
         )
-}
-
-/// 单元格文本（表格行内）。
-pub fn cell_text(value: impl IntoReactive<SharedString>) -> View {
-    view().child(
-        text(value)
-            .text_size(px(13.5))
-            .text_color(move || theme().foreground),
-    )
 }
 
 // ───────────────────── 弹窗外壳 / 菜单 / 表单横幅（全站唯一实现 · 批次 B） ─────────────────────
@@ -901,4 +884,373 @@ pub fn menu_divider() -> AnyElement {
         .my(px(4.0))
         .bg(move || theme().border)
         .into_element()
+}
+
+// ───────────────── 表格：外壳 / 表头 / 数据格 / 空态（全站唯一实现 · 批次 C1） ─────────────────
+//
+// 旧版**没有**元素级 `table` / `th` / `td` 规则，全部外观在 fluent.css 的类上；本块数值逐条取自：
+//   `.table-frame`(L529) = `flex:1;min-height:0;border:1px solid var(--border);border-radius:var(--radius);overflow:auto`
+//       —— **无底色**（`--card-bg` = transparent）；`.bt-tree`(L1613) / `.tl-tree`(L1891) 是同外壳 **+ `--surface` 白底**；
+//       `.help-log-wrap`(L2080) 是**无 border 无圆角**的第三种（设置页日志表保留页内写法，不走 `table_frame`）。
+//   `.data-table thead th`(L569–585) = 底 `--header-bg` / 字 `--text-secondary` / **font-weight:500** / `padding:8px`
+//       / `font-size:12px` / `white-space:nowrap` / `border-right:1px solid var(--border)`（列间竖线）/ `border-bottom`
+//       / `position:sticky;top:0;z-index:2`；`th:last-child`(L587) 去右线；`th.sortable`(L591) `cursor:pointer`；
+//       `th.sortable:hover`(L596) 字色 = `--accent`。
+//       ⚠️ 旧 th **没写 text-align** → 浏览器默认**居中**；唯一显式左对齐 = `.fund-tree th:first-child`(L1029) `text-align:left;padding-left:12px`。
+//   `.data-table tbody td`(L600–606) = `padding:4px 8px` / `height:32px` / `border-bottom:1px solid rgba(0,0,0,.04)`
+//       / `color:var(--text)`，**没有 font-size → 继承 `--font-size`=12**；`td.num`(L609) 右对齐 + `tabular-nums`；
+//       `tbody tr:hover td`(L614) = `--hover`；`tbody tr:last-child td`(L618) 去下边线；`tbody tr.selected-row`(L622) = `--selected`。
+//   空态（旧无统一类）：表内空行 = `<td colSpan>` 上的内联 `{textAlign:"center",padding:"24px 0"}` + `.hint`
+//       （`color:var(--text-muted)` / `line-height:1.8`，字号继承 12）→ `empty_row`；块级 `.empty-state`(L359) = `padding:40px 0` 居中 `--text-muted` → `empty_state`。
+//
+// 两条**有意偏差**（README 已知差异同步记了）：
+//   ① 旧 `th.sortable:hover` 变 accent 做不到 —— hover 样式改不了子文本色，改为「当前排序列常亮 accent」；
+//   ② 旧表头 `position:sticky` 在 NSH 没有 builder 等价物（NOTES-API 已录证据）→ 全站按「表头不进滚动区」实现，滚动只包表体。
+// 另：旧 CSS 里没有 `.badge` / `.status-badge` / `.tag` / `.pill`（`ui::badge` 已删），也没有 `.table-container` / `.doc-table` 之类（旧版表格类只有 `.data-table` 家族）。
+
+/// 旧 `--text-secondary`（浅 #555 / 深 #b0b3b8）：表头字、科目子行字、进度百分比。
+pub fn ink_secondary() -> AdaptiveColor {
+    adaptive(0x55_5555, 0xB0_B3B8)
+}
+
+/// 旧 `--text-muted`（浅 #888 / 深 #8b8f96）：空态、提示、占位文案。
+pub fn ink_muted() -> AdaptiveColor {
+    adaptive(0x88_8888, 0x8B_8F96)
+}
+
+/// 数据行最小高（旧 `tbody td{height:32px}`；表格里 height 是**下限**语义 → 用 `min_h`，两行中文不被压死）。
+pub const ROW_MIN_H: f32 = 32.0;
+/// 表格字号（旧 `tbody td` 不写 font-size → 继承 `--font-size` = 12；此前各页 12/13/13.5 三档混用）。
+pub const FS_CELL: f32 = 12.0;
+
+/// 行分隔线（旧 `rgba(0,0,0,.04)`，正好是 `--border` 的 0.4 倍；`.bt-row` 用的整 `--border` 是预算编制页自己的真值，别混）。
+pub fn row_line() -> AdaptiveColor {
+    theme().border.opacity(0.4)
+}
+
+/// 总预算行底色（旧 `--total-row-bg` #e8eef5 / #2f3b47）。
+pub fn total_row_bg() -> AdaptiveColor {
+    adaptive(0xE8_EEF5, 0x2F_3B47)
+}
+
+/// 进度条底槽（旧 `--track-bg` #e0e0e0 / #3a3d41；此前用 `theme().muted` 是近似）。
+pub fn track_bg() -> AdaptiveColor {
+    adaptive(0xE0_E0E0, 0x3A_3D41)
+}
+
+/// 表格外壳（旧 `.table-frame`；`filled` = `.bt-tree` / `.tl-tree` 的白底版）。
+/// ⚠️ 圆角裁切在外壳，**滚动在调用方的 `scroll()` 里**（旧版是同一个元素既裁又滚，等价）。
+pub fn table_frame(filled: bool) -> View {
+    let v = view()
+        .flex_1()
+        .min_h(px(0.0))
+        .border(px(1.0))
+        .border_color(move || theme().border)
+        .rounded(move || theme().radius)
+        .overflow_hidden();
+    if filled {
+        v.bg(move || field_bg())
+    } else {
+        v
+    }
+}
+
+/// 表头行（整行上 `--header-bg` + 1px 下边线；旧版是逐格 `th` 上色 + `box-shadow: inset 0 -1px 0`，等价）。
+/// 行的排布（grid template / flex）由调用方决定，这里只给皮。
+pub fn head_row(row: View) -> View {
+    row.bg(move || head_bg())
+        .border_b(px(1.0))
+        .border_color(move || theme().border)
+        .flex_shrink_0()
+}
+
+/// 表内水平位置（对应旧 th/td 的 `text-align`；旧 th 不写 = 居中）。
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Place {
+    Left,
+    Center,
+    Right,
+}
+
+/// 表内文字色档（旧 `--text` / `--text-secondary` / `--text-muted` / `--accent`）。
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Tone {
+    Text,
+    Secondary,
+    Muted,
+    Accent,
+}
+
+impl Tone {
+    fn color(self) -> AdaptiveColor {
+        match self {
+            // 旧 `--text` = #1a1a1a，这里沿用全站移植约定的 theme 前景（差 1 档，见 README）
+            Tone::Text => theme().foreground,
+            Tone::Secondary => ink_secondary(),
+            Tone::Muted => ink_muted(),
+            Tone::Accent => accent(),
+        }
+    }
+}
+
+/// 表头格选项（默认 = 旧 `.data-table thead th` 全量：居中 / 500 / pad 8 / 右竖线 / `--text-secondary`）。
+#[derive(Clone)]
+pub struct Head {
+    place: Place,
+    weight: u16,
+    divider: bool,
+    pad_x: f32,
+    pad_y: f32,
+    pad_l: Option<f32>,
+    bg: Option<AdaptiveColor>,
+    tone: Tone,
+    press: Option<Rc<dyn Fn()>>,
+}
+
+impl Default for Head {
+    fn default() -> Self {
+        Self {
+            place: Place::Center,
+            weight: 500,
+            divider: true,
+            pad_x: 8.0,
+            pad_y: 8.0,
+            pad_l: None,
+            bg: None,
+            tone: Tone::Secondary,
+            press: None,
+        }
+    }
+}
+
+impl Head {
+    pub fn at(place: Place) -> Self {
+        Self {
+            place,
+            ..Self::default()
+        }
+    }
+    pub fn left() -> Self {
+        Self::at(Place::Left)
+    }
+    /// 末列（旧 `th:last-child{border-right:none}`）
+    pub fn last(self) -> Self {
+        self.divider(false)
+    }
+    /// 列间竖线：`.bt-header` / `.tl-header` / `.expense-stats` / `.budget-table-header` 旧版都没有 → 传 false
+    pub fn divider(mut self, on: bool) -> Self {
+        self.divider = on;
+        self
+    }
+    /// 字重（旧 500；`.bt-header` 的 600 是唯一例外）
+    pub fn weight(mut self, w: u16) -> Self {
+        self.weight = w;
+        self
+    }
+    pub fn pad(mut self, x: f32, y: f32) -> Self {
+        self.pad_x = x;
+        self.pad_y = y;
+        self
+    }
+    /// 左内衬单列（旧 `.fund-tree th:first-child{padding-left:12px}`）
+    pub fn pad_left(mut self, x: f32) -> Self {
+        self.pad_l = Some(x);
+        self
+    }
+    /// 自定底色（`.tl-header` 的 #f3f3f3 真值例外）
+    pub fn bg(mut self, c: AdaptiveColor) -> Self {
+        self.bg = Some(c);
+        self
+    }
+    /// 当前排序列（旧版靠 `:hover` 变蓝，NSH 做不到 → 常亮，见块顶偏差①）
+    pub fn sorted(mut self) -> Self {
+        self.tone = Tone::Accent;
+        self
+    }
+    /// 可排序（旧 `th.sortable{cursor:pointer}`；排序箭头是文本后缀 ▲▼，旧版无图标类）
+    pub fn sortable(mut self, on: impl Fn() + 'static) -> Self {
+        self.press = Some(Rc::new(on));
+        self
+    }
+
+    fn apply(self, child: impl IntoElement) -> View {
+        let Self {
+            place,
+            weight: _,
+            divider,
+            pad_x,
+            pad_y,
+            pad_l,
+            bg,
+            tone: _,
+            press,
+        } = self;
+        let v = view()
+            .flex_row()
+            .items_center()
+            .when(place == Place::Center, |v| v.justify_center())
+            .when(place == Place::Right, |v| v.justify_end())
+            .px(px(pad_x))
+            .py(px(pad_y))
+            .when(pad_l.is_some(), move |v| v.pl(px(pad_l.unwrap_or(8.0))))
+            .min_h(px(ROW_MIN_H))
+            .min_w(px(0.0))
+            .overflow_hidden()
+            .when(divider, |v| {
+                v.border_r(px(1.0)).border_color(move || theme().border)
+            });
+        let v = match bg {
+            Some(c) => v.bg(move || c.clone()),
+            None => v.bg(move || head_bg()),
+        };
+        match press {
+            Some(f) => v.cursor_pointer().on_press(move || f()).child(child),
+            None => v.child(child),
+        }
+    }
+}
+
+/// 文本表头格。排序列的箭头后缀由调用方拼在 label 里（旧版就是文本后缀）。
+pub fn head_cell(label: impl IntoReactive<SharedString> + 'static, h: Head) -> View {
+    let weight = h.weight;
+    let tone = h.tone;
+    h.apply(
+        text(label)
+            .truncate()
+            .text_size(px(FS_CELL))
+            .font_weight(FontWeight(weight))
+            .whitespace_nowrap()
+            .text_color(move || tone.color()),
+    )
+}
+
+/// 放控件的表头格（全选勾选框等）。
+pub fn head_box(inner: AnyElement, h: Head) -> View {
+    h.apply(inner)
+}
+
+/// 数据格选项（默认 = 旧 `tbody td`：左对齐 / 12px / pad 4·8 / 下行分隔线 / min_h 32）。
+#[derive(Clone, Copy)]
+pub struct Td {
+    place: Place,
+    line: bool,
+    nums: bool,
+    strong: bool,
+    tone: Tone,
+}
+
+impl Default for Td {
+    fn default() -> Self {
+        Self {
+            place: Place::Left,
+            line: true,
+            nums: false,
+            strong: false,
+            tone: Tone::Text,
+        }
+    }
+}
+
+impl Td {
+    pub fn left() -> Self {
+        Self::default()
+    }
+    pub fn center() -> Self {
+        Self {
+            place: Place::Center,
+            ..Self::default()
+        }
+    }
+    /// 旧 `td.num`：右对齐 + `tabular-nums`
+    pub fn num() -> Self {
+        Self {
+            place: Place::Right,
+            nums: true,
+            ..Self::default()
+        }
+    }
+    /// 末行（旧 `tbody tr:last-child td{border-bottom:none}`）
+    pub fn last(self) -> Self {
+        self.line(false)
+    }
+    pub fn line(mut self, on: bool) -> Self {
+        self.line = on;
+        self
+    }
+    /// 加粗 600（旧 `tr.tree-parent td` / 合计行 `<strong>`）
+    pub fn strong(mut self) -> Self {
+        self.strong = true;
+        self
+    }
+    pub fn nums(mut self) -> Self {
+        self.nums = true;
+        self
+    }
+    pub fn tone(mut self, t: Tone) -> Self {
+        self.tone = t;
+        self
+    }
+    pub fn secondary(self) -> Self {
+        self.tone(Tone::Secondary)
+    }
+    pub fn muted(self) -> Self {
+        self.tone(Tone::Muted)
+    }
+    pub fn accent(self) -> Self {
+        self.tone(Tone::Accent)
+    }
+
+    fn apply(self, child: impl IntoElement) -> View {
+        let mut v = view()
+            .flex_row()
+            .items_center()
+            .when(self.place == Place::Center, |v| v.justify_center())
+            .when(self.place == Place::Right, |v| v.justify_end())
+            .px_2()
+            .py_1()
+            .min_h(px(ROW_MIN_H))
+            .min_w(px(0.0))
+            .overflow_hidden();
+        if self.line {
+            v = v.border_b(px(1.0)).border_color(move || row_line());
+        }
+        v.child(child)
+    }
+}
+
+/// 文本数据格。
+pub fn cell(value: impl IntoReactive<SharedString> + 'static, t: Td) -> View {
+    let tone = t.tone;
+    let mut x = text(value)
+        .truncate()
+        .text_size(px(FS_CELL))
+        .text_color(move || tone.color());
+    if t.strong {
+        x = x.font_weight(FontWeight(600));
+    }
+    if t.nums {
+        x = x.tabular_nums();
+    }
+    t.apply(x)
+}
+
+/// 容器数据格（勾选框 / 附件按钮 / 进度条等非文本内容）。
+pub fn cell_box(inner: AnyElement, t: Td) -> View {
+    t.apply(inner)
+}
+
+/// 表内空态一行（旧 `<td colSpan>` 内联 `{textAlign:center,padding:24}` + `.hint`：`--text-muted` / 行高 1.8 / 字号继承 12）。
+pub fn empty_row(msg: impl IntoReactive<SharedString> + 'static) -> View {
+    view()
+        .w_full()
+        .flex_row()
+        .justify_center()
+        .items_center()
+        .py(px(24.0))
+        .child(
+            text(msg)
+                .text_size(px(FS_CELL))
+                .line_height(LineHeight::Multiple(1.8))
+                .text_color(move || ink_muted()),
+        )
 }
