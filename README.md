@@ -19,7 +19,7 @@
 
 ## 技术栈
 
-- **Native Shell (longbridge/nsh) 0.7.2** — 全平台原生 UI 框架；Windows 后端 Direct2D + DirectWrite，界面即 Rust 组件（signal/computed 细粒度响应），无 WebView
+- **Native Shell (longbridge/nsh) 0.8.0** — 全平台原生 UI 框架；Windows 后端 Direct2D + DirectWrite，界面即 Rust 组件（signal/computed 细粒度响应），无 WebView
 - **nsh-core / nsh-base** — 布局（Taffy）、Plot 图表、dialog/select/date-picker/alert_dialog、文件对话框等无皮基础件
 - **rusqlite 0.37**（bundled）/ **calamine 0.36** / **rust_xlsxwriter 0.97** / **chrono** / **thiserror 2** — 数据层（均在 core）
 - 业务逻辑独立 crate `research-toolset-core`（UI 无关），壳直连调用，**无 IPC**

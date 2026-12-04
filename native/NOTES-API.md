@@ -1,10 +1,10 @@
 # NSH 壳开发速查（并行写页面者必读）
 
-框架 = Native Shell (longbridge/nsh) v0.7.2，纯 Rust 模式（无 QuickJS/WebView，Windows 后端 Direct2D）。
+框架 = Native Shell (longbridge/nsh) v0.8.0，纯 Rust 模式（无 QuickJS/WebView，Windows 后端 Direct2D）。
 本文所有条目均在本机实测/源码核实。共享 crate 源码（可全文读，最权威）：
 
-- `C:\Users\likang\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\nsh-core-0.7.2\src\`
-- `C:\Users\likang\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\nsh-base-0.7.2\src\`
+- `C:\Users\likang\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\nsh-core-0.8.0\src\`
+- `C:\Users\likang\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\nsh-base-0.8.0\src\`
 - 文档（Markdown 直接抓）：`https://nsh.dev/elements/dialog.md`、`input.md`、`data-table.md`、`select.md`、`date-picker.md`、`docs/reactivity.md` 等（任意 URL 加 `.md` 即纯文本）。
 
 ## 响应式（组件只运行一次，靠信号更新）
@@ -180,7 +180,7 @@ target 目录有并发锁（别的 agent 同时在跑时输出 `Blocking waiting
 
 ## 实测补充（DatePicker 取代日期文本框 · 2026-12-03）
 
-- ✅ **`nsh_base` 有完整受控 `DatePicker`**（`date_picker()` builder / `DatePickerProps` / `DatePickerElement`，源码 `nsh-base-0.7.2/src/date_picker.rs`）。旧 README 说「NSH 暂无稳定 DatePicker 用法」已过时——它和 `select()` 同构：`#[component]` + `Scope<DatePickerEvent>`，builder 逐 prop，`Change(PickedDate)` 一个 arg 故 `.on_change(|p: &PickedDate| …)`。
+- ✅ **`nsh_base` 有完整受控 `DatePicker`**（`date_picker()` builder / `DatePickerProps` / `DatePickerElement`，源码 `nsh-base-0.8.0/src/date_picker.rs`）。旧 README 说「NSH 暂无稳定 DatePicker 用法」已过时——它和 `select()` 同构：`#[component]` + `Scope<DatePickerEvent>`，builder 逐 prop，`Change(PickedDate)` 一个 arg 故 `.on_change(|p: &PickedDate| …)`。
 - ⚠️⚠️ **弹层必须串 `.popup_class(crate::ui::POPUP_CLASS)`，日历本体必须给全部分 class**：`Calendar` 组件**自身零样式**（源码明言 "with no look of its own"）——只给 `popup_class` 会渲染成裸数字竖排（星期表头显示 `0 1 2 3…` 即 weekday 索引，`render_item` 没给、行数按 `WEEKS=6` 硬排）。成品皮 = `ui::date_field` 内这套，要点：
   - `render_item(|e: &CalendarEntry| …)`：Previous/Next=`‹›`，Weekday=`日一二三四五六`（entry.value=0..6，周日首），MonthToggle=`{}年{}月`（单月模式标题），Day=日号。**builder 上 `render_item` 直接收闭包**（`Option<Renderer<T>>` prop 自动收），不用手写 `Renderer::new`；`Renderer` 在 nsh-core prelude，不在 nsh_base。
   - 尺寸链（**class 名一律连字符**：`flex-1`/`gap-2`，下划线不解析；**任意值必须带单位**：`w-[280]` 无效、`w-[20rem]` 有效）：`calendar_class("flex-col w-[20rem] gap-1")` → `month_class("flex-col flex-1")` → `row_class("flex-1")` → `item_class("flex-1 h-9 justify-center items-center rounded-md selected:bg-primary selected:text-primary-foreground data-outside:opacity-40 disabled:opacity-40")`。`data-outside:` 布尔变体被 tailwind 子集支持（上下月尾巴淡灰）。
@@ -345,3 +345,13 @@ target 目录有并发锁（别的 agent 同时在跑时输出 `Blocking waiting
   - 顺带统一了两处旧偏差：fund 凭证菜单 min-w 96→110（旧 `.voucher-menu{min-width:110px}`，96 是壳层自己写的）、菜单条目字号 13 保持（旧 `.voucher-menu button{font-size:13px}`，与控件 12 不同，`MenuKind::Voucher` 已按此定义）。
   - ⚠️ 有意保留的偏差：**锚点 = 鼠标按下的页面坐标**，旧页 = 按钮矩形左上角（`getBoundingClientRect`）。差半个按钮（约 14pt），换来的是不必为每行加 `on_layout` 记账；三页 + 文档页四处一致。旧页菜单贴右缘时也会被视口裁（无翻转逻辑），这里同样不翻转。
   - ⏳ 本轮收工时工作站处于锁屏（`LogonUI` 在跑，GDI 截图整帧全黑），三页菜单的实拍验证留到解锁后补：成果/活动页点行内 📎、经费页支出子页点 📎、工具页树行右键。
+
+## 升级 nsh 0.7.2 → 0.8.0（2026-12-04）
+
+- **改动面 = 只有 `native/Cargo.toml` 的三行版本 + `Cargo.lock`**：`cargo build` 一次通过，**零源码修改、零新增警告**（仍是 progress.rs 那 5 条既有 dead-code）。`nsh.json` 不用动（0.8.0 没加必填字段）。
+- **依赖图**：`cargo update` 重锁 54 个包，新引入 `nsh-gpu` / `nsh-i18n` / `nsh-js`（都 0.8.0），另外 lock 里出现 `bindgen` / `clang-sys` / `quickjs-jit*` / `phf` 等 —— ⚠️ 实测**不进编译**（本次只编 43 个 crate，`Compiling bindgen`/`quickjs-jit-sys` 都没出现），所以本机**不需要 libclang**，别被 lock 吓到。
+- **回归判据（可复用）**：同一版本两次运行逐像素 0 差异（`rt-run.ps1` 抓图 + `.dsh-tmp\png-diff.py`），所以「升级前后有差异」一定是真差异；结果——清单页表单弹窗**弹窗内部区域差异 0 像素**；文档页附件定位菜单、清单页删除确认框的裁剪图与原图**哈希逐字节相同**；全 9 页（home/清单/经费/活动/成果/文档/预算编制/进度/工具/设置）渲染正常无空白。
+- ⚠️ **两个假警报，记下免得下次误判升级坏了**：
+  1. 清单页整页截图差 2%，逐列直方图集中在 x=0..20 与右缘 8px 带 —— 那是 **Win11 给活动窗口画的强调色边框**（(56,140,208)），未激活时是灰 `#727272`。同版本不同激活状态也会这样（昨天的 `a1-projects.png`、`b3-form.png` 就是蓝边）。判窗口边框前先确认两次抓图激活态一致。
+  2. 进度页差一条 8px 竖带 —— 是甘特**今天线**（#E06671 3px 虚线）随**日期过了一天**右移，与版本无关（基线 12-03 拍，升级后 12-04 拍）。跨天对比甘特要先固定日期。
+- 🚱 过程坑：升级当时**路由器 DNS(192.168.15.1) 完全无应答**，`Resolve-DnsName` 默认服务器全 FAIL，Clash 7890 能 CONNECT 但上游 TLS 断。判「只是 DNS 坏、链路其实通」的办法：`Resolve-DnsName <host> -Server 114.114.114.114` 拿 IP，再 `curl --noproxy '*' --resolve <host>:443:<IP> https://…`，返回 200 即证；随后网络恢复，`cargo update` 正常走 sparse index。改系统 DNS 要管理员权限，本会话审批关闭，没去动。
