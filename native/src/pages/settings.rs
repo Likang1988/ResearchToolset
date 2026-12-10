@@ -18,6 +18,8 @@
 //! `select().popup_class(crate::ui::POPUP_CLASS)` 自绘 `.trigger(...)`；日期条件用文本框 + `YYYY-MM-DD` 占位符。
 
 use std::path::PathBuf;
+use crate::ui::{ColDrag};
+
 use std::rc::Rc;
 
 use nsh_base::{button, input, radio, radio_group, select, theme, SelectItem, SelectValue};
@@ -1117,14 +1119,7 @@ pub fn Page() -> impl IntoElement {
                 ),
         )
         // 列宽拖动：`on_mouse_move` / `on_press_up` 必须挂**页面根**（挂子树会因重渲染丢链）
-        .on_mouse_move({
-            let c = ctl.lcols;
-            move |e: &MouseEvent| c.move_to(e.page_position.x.0)
-        })
-        .on_press_up({
-            let c = ctl.lcols;
-            move |_: &PressEvent| c.end_drag()
-        })
+        .col_drag(ctl.lcols)
         .child(overlays)
 }
 

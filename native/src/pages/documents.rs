@@ -12,6 +12,8 @@
 //! 共享小 helper 内联在本文件（同构三页各自内联一份，禁建共享文件）。
 
 use std::path::{Path, PathBuf};
+use crate::ui::{ColDrag, RowLadder};
+
 
 use nsh_base::{alert_dialog, input, select, theme, SelectEntry, SelectItem};
 use nsh_core::file_dialog::{FileFilter, OpenDialog, SaveDialog};
@@ -1144,29 +1146,16 @@ fn table_body(ctx: Ctx) -> AnyElement {
                     .flex_row()
                     .items_center()
                     // 批次 I · 用户定档：四档蓝阶梯 + 整行点选（点行=单选切换；勾选框/全选留多选）。
-                    .cursor_pointer()
-                    .bg(move || {
-                        if checked {
-                            crate::ui::accent().opacity(0.14)
-                        } else {
-                            AdaptiveColor::TRANSPARENT
-                        }
-                    })
-                    .on_press(move || {
-                        let cur = sel_sig.get_untracked();
-                        let only = cur.len() == 1 && cur[0] == id;
-                        sel_sig.set(if only { Vec::new() } else { vec![id] });
-                    })
+                    // 四档走 `ladder`（批次 J·P1）；选中判定改反应式读信号（原捕获 bool）。
+                    .ladder(
+                        move || sel_sig.get().contains(&id),
+                        move || {
+                            let cur = sel_sig.get_untracked();
+                            let only = cur.len() == 1 && cur[0] == id;
+                            sel_sig.set(if only { Vec::new() } else { vec![id] });
+                        },
+                    )
                     .active(|s| s.opacity(crate::ui::PRESS_OPACITY))
-                    .hover(|s| {
-                        s.bg(move || {
-                            if checked {
-                                crate::ui::accent().opacity(0.2)
-                            } else {
-                                crate::ui::accent().opacity(0.08)
-                            }
-                        })
-                    })
                     .child(
                         ctx.dcols
                             .flexed(
@@ -1354,14 +1343,7 @@ pub fn Page() -> impl IntoElement {
             ui::table_frame(false).child(scroll().flex_1().min_h(px(0.0)).child(table_body(ctx))),
         )
         // 列宽拖动：`on_mouse_move` / `on_press_up` 必须挂**页面根**（挂子树会因重渲染丢链）
-        .on_mouse_move({
-            let c = ctx.dcols;
-            move |e: &MouseEvent| c.move_to(e.page_position.x.0)
-        })
-        .on_press_up({
-            let c = ctx.dcols;
-            move |_: &PressEvent| c.end_drag()
-        })
+        .col_drag(ctx.dcols)
         // 附件动作窗（批次 I：收起时不占 gap 槽，同经费页处理）
         .child(
             view()

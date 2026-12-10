@@ -28,6 +28,8 @@
 //! 共享小 helper 全部内联在本文件（禁建共享文件、不改他页可见性）。
 
 use std::path::{Path, PathBuf};
+use crate::ui::{ColDrag, RowLadder};
+
 
 use chrono::Local;
 use nsh_base::{alert_dialog, input, select, theme, SelectItem, SelectValue};
@@ -1563,25 +1565,11 @@ fn data_row(ctl: Ctl, r: RowVm) -> AnyElement {
         ],
         32.0,
     )
-    // 状态阶梯（批次 I · 用户定档）：常态透明 → 悬停淡蓝 8% → 选中 14% → 选中+悬停 20%。
-    .cursor_pointer()
-    .bg(move || {
-        if ctl.picked.get().iter().any(|p| *p == id) {
-            crate::ui::accent().opacity(0.14)
-        } else {
-            AdaptiveColor::TRANSPARENT
-        }
-    })
-    .on_press(move || ctl.select_only(id))
-    .hover(|s| {
-        s.bg(move || {
-            if ctl.picked.get().iter().any(|p| *p == id) {
-                crate::ui::accent().opacity(0.2)
-            } else {
-                crate::ui::accent().opacity(0.08)
-            }
-        })
-    })
+    // 四档状态统一走 `ui::RowLadder::ladder`（批次 J·P1）：8% / 14% / 20% 唯一出处。
+    .ladder(
+        move || ctl.picked.get().iter().any(|p| *p == id),
+        move || ctl.select_only(id),
+    )
     .into_element()
 }
 
@@ -1986,13 +1974,6 @@ pub fn Page() -> impl IntoElement {
                 .top(px(0.0))
                 .child(att_menu_layer(ctl)),
         )
-        .on_mouse_move({
-            let c = ctl.acols;
-            move |e: &MouseEvent| c.move_to(e.page_position.x.0)
-        })
-        .on_press_up({
-            let c = ctl.acols;
-            move |_: &PressEvent| c.end_drag()
-        })
+        .col_drag(ctl.acols)
         .into_element()
 }

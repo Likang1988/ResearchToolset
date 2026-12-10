@@ -7,6 +7,8 @@
 //! 日期默认=数据 min/max（只回填一次），空库兜底 2020-01-01~今天。
 
 use std::path::PathBuf;
+use crate::ui::{ColDrag, RowLadder};
+
 use std::rc::Rc;
 
 use chrono::Local;
@@ -522,14 +524,7 @@ pub fn Page() -> impl IntoElement {
             }
         }))
         // 列宽拖动：`on_mouse_move` / `on_press_up` 必须挂**页面根**（挂子树会因重渲染丢链）
-        .on_mouse_move({
-            let c = ctl.pcols;
-            move |e: &MouseEvent| c.move_to(e.page_position.x.0)
-        })
-        .on_press_up({
-            let c = ctl.pcols;
-            move |_: &PressEvent| c.end_drag()
-        })
+        .col_drag(ctl.pcols)
         .child(overlays(ctl, projects))
 }
 
@@ -782,26 +777,12 @@ fn row_node(ctl: Ctl, row: ReadSignal<RowVm>) -> AnyElement {
         .w_full()
         .border_b(px(1.0))
         .border_color(move || crate::ui::row_line())
-        // 四档阶梯（批次 I · 用户定档，全站统一）：透明 → 悬停 8% → 选中 14% → 选中+悬停 20%。
-        .cursor_pointer()
-        .bg(move || {
-            if ctl.selected.get() == id {
-                crate::ui::accent().opacity(0.14)
-            } else {
-                AdaptiveColor::TRANSPARENT
-            }
-        })
-        .hover(|s| {
-            s.bg(move || {
-                if ctl.selected.get() == id {
-                    crate::ui::accent().opacity(0.2)
-                } else {
-                    crate::ui::accent().opacity(0.08)
-                }
-            })
-        })
+        // 四档走 `ui::RowLadder::ladder`（批次 J·P1）；radio 表：点行 = 换选。
+        .ladder(
+            move || ctl.selected.get() == id,
+            move || ctl.selected.set(id),
+        )
         .active(|s| s.opacity(crate::ui::PRESS_OPACITY))
-        .on_press(move || ctl.selected.set(id))
         .child(
             // 选择列：旧 `<td onClick=stopPropagation><input type=radio>`（td 默认左对齐 + pad 4/8）
             ctl.pcols

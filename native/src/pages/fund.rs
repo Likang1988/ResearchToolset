@@ -24,6 +24,8 @@
 //! 已知偏离旧页：支出表「凭证附件」列旧版可拖分隔线改宽，这里固定 80px。
 
 use nsh_base::{alert_dialog, input, select, theme, SelectItem, SelectValue};
+use crate::ui::{ColDrag, RowLadder};
+
 use nsh_core::canvas::{CanvasTextAlign, CanvasTextBaseline};
 use nsh_core::file_dialog::{FileFilter, OpenDialog, SaveDialog};
 use nsh_core::prelude::*;
@@ -2162,14 +2164,7 @@ fn fund_split(ctl: Ctl) -> AnyElement {
                 .min_h(px(0.0))
                 .child(pie_card(ctl)),
         )
-        .on_mouse_move({
-            let c = ctl.tcols;
-            move |e: &MouseEvent| c.move_to(e.page_position.x.0)
-        })
-        .on_press_up({
-            let c = ctl.tcols;
-            move |_: &PressEvent| c.end_drag()
-        })
+        .col_drag(ctl.tcols)
         .into_element()
 }
 
@@ -2280,34 +2275,23 @@ fn tree_parent_row(ctl: Ctl, node: NodeVm, is_total: bool, label: String) -> Any
                 ],
                 32.0,
             )
-            .cursor_pointer()
             // 旧 `tr.row-selected td{--row-selected-bg}` > `tr.tree-total td{--total-row-bg}` > `tr.tree-parent td{--header-bg}`
-            // 四档适配（批次 I · 用户点名）：层底色（总额/年度底 = 复刻色）不动，
-            // 选中改 14%、悬停 8%、选中+悬停 20%（旧 hover 一律刷灰会把选中洗掉）。
-            .bg(move || {
-                let selected = ctl.node.get().map(|n| n.id).unwrap_or(-1) == id;
-                if selected {
-                    crate::ui::accent().opacity(0.14)
-                } else if is_total {
-                    crate::ui::total_row_bg()
-                } else {
-                    crate::ui::head_bg()
-                }
-            })
+            // 四档走 `ladder_bg`（批次 J·P1）：层底色进 base；选中 14%、悬停 8%、选中+悬停 20%。
+            .ladder_bg(
+                move || ctl.node.get().map(|n| n.id).unwrap_or(-1) == id,
+                move || ctl.select_node(id),
+                move || {
+                    if is_total {
+                        crate::ui::total_row_bg()
+                    } else {
+                        crate::ui::head_bg()
+                    }
+                },
+            )
             .border_t(px(1.0))
             .border_b(px(1.0))
             .border_color(move || theme().border)
-            .hover(|s| {
-                s.bg(move || {
-                    if ctl.node.get().map(|n| n.id).unwrap_or(-1) == id {
-                        crate::ui::accent().opacity(0.2)
-                    } else {
-                        crate::ui::accent().opacity(0.08)
-                    }
-                })
-            })
             .active(|s| s.opacity(crate::ui::PRESS_OPACITY))
-            .on_press(move || ctl.select_node(id)),
         )
         // 展开的科目子项 = 父行的**兄弟**（旧 tbody 里父 tr 之后的 10 个 tr）：
         // 挂在行 tr 上会被 flex 横排；`when` 区域在此也不参与列向布局 → 用 dynamic 出列。
@@ -2401,9 +2385,9 @@ fn tree_children(ctl: Ctl, node: NodeVm) -> Vec<AnyElement> {
                 32.0,
             )
             .tooltip(crate::ui::tip(text("点击查看该科目支出明细")))
-            .cursor_pointer()
-            .hover(|s| s.bg(move || crate::ui::accent().opacity(0.08)))
-            .on_press(move || {
+            .ladder(
+                || false,
+                move || {
                 ctl.show_category(node_for_click.clone(), item_for_click.clone())
             })
             .into_element()
@@ -2723,14 +2707,7 @@ fn expense_mgmt(ctl: Ctl, project: ProjectVm, _budget_id: i64, year: i64) -> Any
         .child(dynamic(move || sub_body(ctl)))
         // 旧页把 pointermove/pointerup 绑在把手元素上（setPointerCapture）；本壳的表头会随列宽
         // 重渲染，链子挂这里 = 等价 document 级 mousemove/mouseup（移出表格也能继续拖）
-        .on_mouse_move({
-            let c = ctl.xcols;
-            move |e: &MouseEvent| c.move_to(e.page_position.x.0)
-        })
-        .on_press_up({
-            let c = ctl.xcols;
-            move |_: &PressEvent| c.end_drag()
-        })
+        .col_drag(ctl.xcols)
         .into_element()
 }
 
@@ -3083,26 +3060,11 @@ fn sub_row(ctl: Ctl, e: ExpenseVm) -> AnyElement {
     )
     // 批次 I（用户点名）：整行即勾选热区（旧 React 版整行 onClick + 交互格 stopPropagation；
     // NSH 命中取最上层，勾选格/凭证按钮自-handling 天然不被行事件双触）。选中行淡蓝底。
-    .cursor_pointer()
-    // 状态阶梯（批次 I · 用户定档）：常态透明 → 悬停淡蓝 8%（同按钮 hover 一档）
-    // → 选中 14% → 选中+悬停 20%。四档同族蓝递增，选中态永不被悬停“洗白”。
-    .bg(move || {
-        if ctl.picked.get().iter().any(|p| *p == id) {
-            crate::ui::accent().opacity(0.14)
-        } else {
-            AdaptiveColor::TRANSPARENT
-        }
-    })
-    .on_press(move || ctl.select_only(id))
-    .hover(|s| {
-        s.bg(move || {
-            if ctl.picked.get().iter().any(|p| *p == id) {
-                crate::ui::accent().opacity(0.2)
-            } else {
-                crate::ui::accent().opacity(0.08)
-            }
-        })
-    })
+    // 四档状态统一走 `ui::RowLadder::ladder`（批次 J·P1）：8% / 14% / 20% 唯一出处。
+    .ladder(
+        move || ctl.picked.get().iter().any(|p| *p == id),
+        move || ctl.select_only(id),
+    )
     .into_element()
 }
 

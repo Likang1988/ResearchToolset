@@ -21,6 +21,8 @@
 //! 与旧页的已知差异：见清单第 9 节。
 
 use std::path::{Path, PathBuf};
+use crate::ui::{ColDrag, RowLadder};
+
 
 use nsh_base::{alert_dialog, input, select, theme, SelectItem, SelectValue};
 use nsh_core::file_dialog::{FileFilter, OpenDialog, SaveDialog};
@@ -1438,26 +1440,11 @@ fn outcome_row(ctl: Ctl, o: OutcomeVm, last: bool) -> AnyElement {
         v.border_b(px(1.0)).border_color(move || theme().border.opacity(0.4))
     })
     // 批次 I（用户点名）：整行即勾选热区 + 选中淡蓝底（同经费页）。
-    .cursor_pointer()
-    // 状态阶梯（批次 I · 用户定档）：常态透明 → 悬停淡蓝 8%（同按钮 hover 一档）
-    // → 选中 14% → 选中+悬停 20%。四档同族蓝递增，选中态永不被悬停“洗白”。
-    .bg(move || {
-        if ctl.picked.get().iter().any(|p| *p == id) {
-            crate::ui::accent().opacity(0.14)
-        } else {
-            AdaptiveColor::TRANSPARENT
-        }
-    })
-    .on_press(move || ctl.select_only(id))
-    .hover(|s| {
-        s.bg(move || {
-            if ctl.picked.get().iter().any(|p| *p == id) {
-                crate::ui::accent().opacity(0.2)
-            } else {
-                crate::ui::accent().opacity(0.08)
-            }
-        })
-    })
+    // 四档状态统一走 `ui::RowLadder::ladder`（批次 J·P1）：8% / 14% / 20% 唯一出处。
+    .ladder(
+        move || ctl.picked.get().iter().any(|p| *p == id),
+        move || ctl.select_only(id),
+    )
     .into_element()
 }
 
@@ -1967,14 +1954,7 @@ pub fn Page() -> impl IntoElement {
                 .child(attach_menu_layer(ctl))
                 .into_element(),
         )
-        .on_mouse_move({
-            let c = ctl.ocols;
-            move |e: &MouseEvent| c.move_to(e.page_position.x.0)
-        })
-        .on_press_up({
-            let c = ctl.ocols;
-            move |_: &PressEvent| c.end_drag()
-        })
+        .col_drag(ctl.ocols)
         .into_element()
 }
 

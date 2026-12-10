@@ -2010,3 +2010,118 @@ pub fn date_bounds_opt<T>(rows: &[T], key: impl Fn(&T) -> Option<&str>) -> (Opti
     }
     (min.map(str::to_string), max.map(str::to_string))
 }
+
+// ─────────────────────────── 批次 J · P1：行状态阶梯 / 附件芯片 / 列宽拖拽挂线 ───────────────────────────
+
+/// 四档行状态阶梯（批次 J·P1 统一实现，全站列表唯一出处）：
+/// 常态透明 → 悬停 accent 8%（同按钮 hover 一档）→ 选中 14% → 选中+悬停 20%；
+/// 附赠 `cursor_pointer` + 整行 `on_press`。选中态永不被悬停「洗白」。
+pub trait RowLadder {
+    fn ladder(self, selected: impl Fn() -> bool + Clone + 'static, on_press: impl Fn() + 'static) -> View;
+    /// 带常态底色版（预算树等分层底色页：base 闭包出未选中时的底色）。
+    fn ladder_bg(
+        self,
+        selected: impl Fn() -> bool + Clone + 'static,
+        on_press: impl Fn() + 'static,
+        base: impl Fn() -> AdaptiveColor + Clone + 'static,
+    ) -> View;
+}
+
+impl RowLadder for View {
+    fn ladder(
+        self,
+        selected: impl Fn() -> bool + Clone + 'static,
+        on_press: impl Fn() + 'static,
+    ) -> View {
+        self.ladder_bg(selected, on_press, || AdaptiveColor::TRANSPARENT)
+    }
+    fn ladder_bg(
+        self,
+        selected: impl Fn() -> bool + Clone + 'static,
+        on_press: impl Fn() + 'static,
+        base: impl Fn() -> AdaptiveColor + Clone + 'static,
+    ) -> View {
+        let hot = selected.clone();
+        self.cursor_pointer()
+            .bg(move || {
+                if selected() {
+                    accent().opacity(0.14)
+                } else {
+                    base()
+                }
+            })
+            .on_press(on_press)
+            .hover(|s| {
+                s.bg(move || {
+                    if hot() {
+                        accent().opacity(0.2)
+                    } else {
+                        accent().opacity(0.08)
+                    }
+                })
+            })
+    }
+}
+
+/// 列宽拖拽的页根挂线（批次 J·P1）：`on_mouse_move(move_to)` + `on_press_up(end_drag)` 成对出现，
+/// 7 处手抄归一。列管理器按值传入（`Cols` 为 Copy 句柄）。
+pub trait ColDrag {
+    fn col_drag(self, cols: Cols) -> View;
+}
+
+impl ColDrag for View {
+    fn col_drag(self, cols: Cols) -> View {
+        self.on_mouse_move(move |e: &MouseEvent| cols.move_to(e.page_position.x.0))
+            .on_press_up(move |_e: &nsh_core::PressEvent| cols.end_drag())
+    }
+}
+
+/// 附件芯片皮（批次 J·P1，四页统一后的唯一皮肤出处）：24×24、圆角 FIELD_RADIUS、1px 描边；
+/// 缺失＝destructive 红边 + hover 淡红；常态灰边 + hover 蓝框 8% 底；按压半透。
+/// 页侧只补 `child`（📎/＋/canvas 回形针）、`on_press_down` 与经费页拖放高亮覆写。
+pub fn attach_chip(missing: bool, label: &'static str) -> View {
+    view()
+        .w(px(24.0))
+        .h(px(24.0))
+        .flex_shrink_0()
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .rounded(px(FIELD_RADIUS))
+        .border(px(1.0))
+        .border_color(move || {
+            if missing {
+                theme().destructive
+            } else {
+                theme().border
+            }
+        })
+        .bg(move || accent().opacity(0.0))
+        .tooltip(tip(text(label.to_string())))
+        .cursor_pointer()
+        .hover(|s| {
+            if missing {
+                s.bg(move || adaptive(0xFDECEA, 0xFDECEA).opacity(0.5))
+            } else {
+                s.border_color(move || accent())
+                    .bg(move || accent().opacity(0.08))
+            }
+        })
+        .active(|s| s.opacity(PRESS_OPACITY))
+}
+
+/// 附件芯片文本字形（📎/＋ 三色态）。canvas 版（学术活动页）不用本函数。
+pub fn attach_glyph(has: bool, missing: bool) -> Text {
+    let glyph = if has { "\u{1F4CE}" } else { "\u{FF0B}" };
+    text(glyph)
+        .text_size(px(14.0))
+        .text_color(move || {
+            if missing {
+                theme().destructive
+            } else if has {
+                accent()
+            } else {
+                theme().muted_foreground
+            }
+        })
+}
