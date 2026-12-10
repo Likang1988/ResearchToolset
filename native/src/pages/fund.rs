@@ -3155,15 +3155,26 @@ fn voucher_btn(ctl: Ctl, vm: ExpenseVm, missing: bool) -> AnyElement {
         .justify_center()
         .rounded(px(crate::ui::FIELD_RADIUS))
         .border(px(1.0))
+        // 批次 G（用户点名）：图标不再是一颗裸字符 —— 常显 1px 边框 + 四档状态：
+        // 无附件 = 中性边框；有附件 = accent 边 + 6% 蓝底；文件缺失 = 红边；文件正拖到上面
+        // = accent 边 + 12% 蓝底（比常态重一档，看得分出「现在松手就行」）。
+        // 旧 `.voucher-btn` 只有字号 14 与手型，无边框无底色 = 有意偏差；边框走 border-box，
+        // 24×24 不变 ⇒ 列宽与行高零位移。
         .border_color(move || {
             if ctl.voucher_drop.get() == id {
                 crate::ui::accent()
+            } else if missing {
+                theme().destructive
+            } else if has_voucher {
+                crate::ui::accent()
             } else {
-                crate::ui::accent().opacity(0.0)
+                theme().border
             }
         })
         .bg(move || {
             if ctl.voucher_drop.get() == id {
+                crate::ui::accent().opacity(0.12)
+            } else if has_voucher {
                 crate::ui::accent().opacity(0.06)
             } else {
                 crate::ui::accent().opacity(0.0)

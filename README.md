@@ -90,7 +90,7 @@ cargo build --release --manifest-path native/Cargo.toml
 python .dsh-tmp\pack-portable.py
 ```
 
-产物 = `dist/portable/ResearchToolset/`（含 `ResearchToolset.exe` + `database/database.db` + `便携版说明.txt`）与 `dist/ResearchToolset-v<版本>-portable-win-x64.zip`。实测 v0.2.0：exe 45,288,448 B、zip 17,099,725 B（DEFLATE 9）。批次 D（表格统一）后重打包 = exe 45,276,672 B、zip 17,098,082 B（−11.8 KB，下面体积对比表的量级不变）；批次 E（批量导入拖放 + 选定即自动解析）后 = exe 45,314,048 B、zip 17,103,822 B；同批落点改挂弹窗卡片后 = exe 45,316,096 B、zip 17,105,627 B；升 nsh 0.9.0 后 = exe **46,340,608 B**、zip **17,470,070 B**（框架本体涨 1.0 MB / zip 涨 365 KB）；批次 F（凭证＋号一击 + 拖放落点）后 = exe **46,362,112 B**、zip **17,472,039 B**。对比表里 NSH 侧体积按此重述，与 Tauri 版的量级结论不变。
+产物 = `dist/portable/ResearchToolset/`（含 `ResearchToolset.exe` + `database/database.db` + `便携版说明.txt`）与 `dist/ResearchToolset-v<版本>-portable-win-x64.zip`。实测 v0.2.0：exe 45,288,448 B、zip 17,099,725 B（DEFLATE 9）。批次 D（表格统一）后重打包 = exe 45,276,672 B、zip 17,098,082 B（−11.8 KB，下面体积对比表的量级不变）；批次 E（批量导入拖放 + 选定即自动解析）后 = exe 45,314,048 B、zip 17,103,822 B；同批落点改挂弹窗卡片后 = exe 45,316,096 B、zip 17,105,627 B；升 nsh 0.9.0 后 = exe **46,340,608 B**、zip **17,470,070 B**（框架本体涨 1.0 MB / zip 涨 365 KB）；批次 F（凭证＋号一击 + 拖放落点）后 = exe **46,362,112 B**、zip **17,472,039 B**；批次 G（图标边框与状态色）后 = exe **46,362,624 B**、zip **17,471,816 B**。对比表里 NSH 侧体积按此重述，与 Tauri 版的量级结论不变。
 
 - **exe 改名安全**：数据路径按 `current_exe()/database/database.db` 现算（`state.rs`），与文件名无关；`nsh.json` 不进包，程序不读它（构建期已由 `build.rs` 把图标写进 PE 资源）。
 - **不要**带 `database/last_db.txt`、`database/nsh_theme.txt`：那是本机状态，带上会把用户指向别人的库。
@@ -130,6 +130,9 @@ cargo run --example dump_project2_budget   # 导出示例项目预算
 两条瘦身实测为负结果，别再做：`[profile.release] strip="symbols" + lto="thin"` → 45,288,448 → **45,701,120 B（反涨）**；砍 `nsh-platform-windows` 的 `emoji-picker/highlight/math/rich-editor/term/websocket` 六个 feature → 44,800,512 B（只省 0.47 MiB）。
 
 ## 已知差异与 TODO（相对旧 Tauri 版）
+
+- 凭证图标加了边框与状态色（批次 G · 2026-12-10，用户点名）：＋ / 📎 不再是一颗裸字符，常显 1px 边框 + 四档状态 —— 无附件 = 中性边框、有附件 = accent 边 + 6% 蓝底、文件缺失 = 红边、文件正拖到上面 = accent 边 + 12% 蓝底（比常态重一档，看得出「现在松手就行」）。旧 `.voucher-btn` 只有字号 14 + 手型，无边框无底色 = 有意偏差；边框走 border-box ⇒ 24×24 不变、列宽行高零位移。实拍 `.dsh-tmp\o-del-menu.png`。
+- ⚠️ **未结案**：凭证 📎 菜单（`ui::menu_backdrop` + `menu_at` 那一族页级菜单）**弹得出、点任何一项都不执行**。本轮按 5 个假设逐个改逐个验，全阴性，改动已全部回退（子序翻转 / 条目内先动作后关 / 动作走页面根 signal+effect 中转 / 条目常态垫千分之一黑底 / 菜单卡改「有尺寸定位壳」）；现象恒为「菜单关掉、动作没发生」（探针选的是「删除」= 只弹确认框不伤数据，六枪截图中心区逐字节相同）。⇒ 条目视图画得出但拿不到点击，根因在 NSH 的命中/分层语义，黑盒试错到限，下一步该读 `nsh-core` 的 `pick_in` 语义或换菜单实现（不用全屏背板）。**受影响面 = 7 处页级菜单**：凭证五动作、导出 Excel / 导出附件、清单页右键、文档/活动/成果的行内附件菜单、小工具树右键 —— 批次 C4 当时只验过「点外面能关」，没验条目，是我漏验。当前可用的替代路径：＋ 直点上传（已通）、拖放到 ＋（已通）；替换 / 删除 / 查看 / 路径 / 下载暂时都不可用。
 
 - 凭证附件「＋」收成一击（批次 F · 2026-12-10，用户点名）：旧 `ExpenseManagementPage.tsx` 无论有无附件都是**先弹菜单**（空行菜单里只有「上传附件」一项 = 白多点一下）；现在 **＋ 点击 = 直接开系统文件选择框**，并且**＋ 本身就是拖放落点**（旧版无拖放）：文件悬在按钮上时描 accent 边 + 6% 蓝底，松手即 `save_attachment` 落库、该行翻成 📎。📎（有附件）**仍走旧菜单**（查看/下载/替换/路径/─/删除，同序同皮）——菜单在那儿是多功能的，不是多余一层。三条入口（选择框 / 替换 / 拖放）共用新拆的 `Ctl::voucher_attach`（= 原 upload 臂原样搬出，业务逻辑一字未改，仍是 core 的 `attachments::save_attachment`）。拖放不收扩展名白名单（`ui::first_dropped_any`，与旧版选择器 `open()` 无过滤一致，多一个 `is_file()` 护栏 = 拖目录/不存在的路径不会被吞）。偏差：落点只有 24×24 那枚按钮（NSH 命中以 Modal 为界，见批次 E 那节），不做整行/整列热区。**验证**：＋ 点击直接出对话框已实拍（`.dsh-tmp\g-vf.png`，菜单不再出现）；拖放与「选中→落库」这两步仍待人手（本会话三次驱动 Win11 跨进程对话框都失败：`SetWindowText`+`WM_COMMAND/IDOK` 不提交、Alt+N 抢焦点后键入不进文件名框，见 NOTES）。测试 3 → 4 条（`first_dropped_any_ignores_extension_not_existence`）。
 
