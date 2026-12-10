@@ -1684,3 +1684,152 @@ pub fn radio(on: impl Fn() -> bool + Clone + 'static, pick: impl Fn() + 'static)
         }))
         .into_element()
 }
+
+// ═════════════ 文件拖放（批次 E：批量导入支持拖文件 + 选定即自动解析）
+//
+// NSH 侧三个事件：`onFileDragEnter` / `onFileDragLeave` / `onFileDrop`（`nsh-core`
+// 0.8.0 `ops.rs:241–243`；载荷 `FileDragEvent` / `FileDropEvent` 都在 `nsh_core::prelude`）。
+// Win32 实现 = `nsh-platform-windows::file_drop`（OLE `IDropTarget` + `CF_HDROP`，
+// **只有子树里有视图监听才 `RegisterDragDrop`** → 监听随弹窗挂载/注销自动注册/注销，
+// 不需要 nsh.json 声明）。uris 由 `url::Url::from_file_path` 造
+// → 形如 `file:///D:/x/%E4%B8%AD%E6%96%87.xlsx`。
+// 旧 Tauri 版**没有**拖放（`BatchImportDialog.tsx` 只有 `open()` 选择器，且选完不自动解析），
+// 属本轮按用户要求加的增强；偏差记 README「批次 E」+ NOTES-API.md。
+
+/// 反斜杠：源里不写字面量（本仓的源码补丁一律走 python 脚本，少一处转义就少一次事故）。
+const BS: char = '\u{5c}';
+/// 同一个反斜杠的 `&str` 形（`str::replace` 的替换目标是 `&str`，不收 `char`）。
+const BS_S: &str = "\u{5c}";
+
+/// `file:` URL → 本地路径。覆盖 `onFileDrop` 会给出的形状：Windows 本机
+/// （`file:///D:/…`，还原 `Url` 加在盘符前的那个 `/`；也容忍少一个斜杠的 `file://D:/…`）、
+/// `file://localhost/…` 变体、UNC（`file://主机/共享/…`）；百分号编码按 UTF-8 还原；
+/// 其余协议或解码失败返回 `None`。
+pub fn file_uri_to_path(uri: &str) -> Option<String> {
+    let rest = uri.trim().strip_prefix("file://")?;
+    let rest = match rest.strip_prefix("localhost/") {
+        Some(tail) => format!("/{}", tail),
+        None => rest.to_string(),
+    };
+    let body = match rest.find('#') {
+        Some(i) => &rest[..i],
+        None => &rest[..],
+    };
+    let bytes = body.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Ok(v) = u8::from_str_radix(&body[i + 1..i + 3], 16) {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    let decoded = String::from_utf8(out).ok()?;
+    // 盘符形态（正品 `/D:/x` 与少一斜杠的 `D:/x`）→ 本机路径
+    let probe = decoded.strip_prefix('/').unwrap_or(&decoded);
+    let pc: Vec<char> = probe.chars().collect();
+    if pc.len() >= 2 && pc[0].is_ascii_alphabetic() && pc[1] == ':' {
+        let p = probe.to_string();
+        return Some(if cfg!(windows) {
+            p.replace('/', BS_S)
+        } else {
+            p
+        });
+    }
+    if decoded.starts_with('/') {
+        // *nix 绝对路径；来源偶尔多给斜杠（`file:////tmp/x`）→ 收敛成一条
+        return Some(format!("/{}", decoded.trim_start_matches('/')));
+    }
+    // UNC：`主机/共享/…` → 两个反斜杠领头
+    Some(format!("{}{}{}", BS, BS, decoded.replace('/', BS_S)))
+}
+
+/// 从 `onFileDrop` 的 uris 里挑第一个「扩展名在 `exts` 白名单里、且真的是文件」的路径。
+/// 拖进来的是文件夹 / 别的类型 / 已消失的文件 → 一律跳过（与旧选择器的 filters 同口径）。
+pub fn first_dropped_file(uris: &[String], exts: &[&str]) -> Option<String> {
+    uris.iter()
+        .filter_map(|uri| file_uri_to_path(uri))
+        .find(|path| {
+            let p = std::path::Path::new(path);
+            p.is_file()
+                && p.extension()
+                    .and_then(|e| e.to_str())
+                    .is_some_and(|e| exts.iter().any(|x| x.eq_ignore_ascii_case(e)))
+        })
+}
+
+#[cfg(test)]
+mod file_drop_tests {
+    use super::{first_dropped_file, file_uri_to_path, BS};
+
+    /// Windows 真值路径（其它平台用正斜杠；解码器在非 Windows 分支不换算）
+    fn want(parts: &[&str]) -> String {
+        if cfg!(windows) {
+            parts.join(&BS.to_string())
+        } else {
+            parts.join("/")
+        }
+    }
+
+    fn uri_of(p: &std::path::Path) -> String {
+        format!("file:///{}", p.display().to_string().replace(BS, "/"))
+    }
+
+    #[test]
+    fn file_uri_decodes_drive_and_percent() {
+        assert_eq!(
+            file_uri_to_path("file:///D:/tmp/%E4%B8%AD%E6%96%87.xlsx").as_deref(),
+            Some(want(&["D:", "tmp", "中文.xlsx"]).as_str())
+        );
+        assert_eq!(
+            file_uri_to_path("file:///C:/a/b%20c.xls").as_deref(),
+            Some(want(&["C:", "a", "b c.xls"]).as_str())
+        );
+        assert_eq!(
+            file_uri_to_path("file://localhost/D:/x.csv").as_deref(),
+            Some(want(&["D:", "x.csv"]).as_str())
+        );
+        // 少一个斜杠的来源也认
+        assert_eq!(
+            file_uri_to_path("file://D:/y.xlsx").as_deref(),
+            Some(want(&["D:", "y.xlsx"]).as_str())
+        );
+    }
+
+    #[test]
+    fn file_uri_rejects_other_scheme_and_keeps_unc() {
+        assert_eq!(file_uri_to_path("https://example.com/a.xlsx"), None);
+        assert_eq!(
+            file_uri_to_path("file://nas/share/%E8%A1%A8.csv").as_deref(),
+            Some(
+                format!("{}{}{}", BS, BS, want(&["nas", "share", "表.csv"]).as_str()).as_str()
+            )
+        );
+    }
+
+    #[test]
+    fn first_dropped_file_filters_by_extension_and_existence() {
+        let dir = std::env::temp_dir();
+        let hit = dir.join("rt-drop 用例.xlsx");
+        std::fs::write(&hit, b"x").unwrap();
+        let miss = dir.join("rt-drop-missing.xlsx");
+        let _ = std::fs::remove_file(&miss);
+        let uris = vec![
+            uri_of(&dir),                                  // 目录 → 跳过
+            uri_of(&miss),                                 // 不存在 → 跳过
+            format!("file:///C:/Windows/win.ini"),         // 扩展名不在白名单 → 跳过
+            uri_of(&hit),
+        ];
+        assert_eq!(
+            first_dropped_file(&uris, &["xlsx", "xls", "csv"]),
+            Some(hit.to_str().unwrap().to_string())
+        );
+        assert_eq!(first_dropped_file(&uris[..3], &["xlsx", "xls", "csv"]), None);
+        std::fs::remove_file(&hit).unwrap();
+    }
+}

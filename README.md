@@ -8,7 +8,7 @@
 |------|---------|
 | **主页** | 项目经费概览卡片（总额/支出/执行率进度条）+ 任务进度面板，点卡片带项目直达对应模块 |
 | **项目清单** | 8 列表格 CRUD、列头排序、勾选/全选、右键菜单（复制整行/编辑）、JSON 导入导出（财务编号冲突确认覆盖）、级联删除（预算/支出/甘特/文档/成果）+ 附件清理 |
-| **项目经费** | 三级预算树（总预算/年度/10 科目）+ 执行率进度条（80%/100% 变色）、NSH Plot 环图（类别/时间分布）、科目点击看跨年度支出明细、支出表 CRUD + 凭证附件、Excel 批量导入（模板/预览/批插）、预算导出、重建支出统计 |
+| **项目经费** | 三级预算树（总预算/年度/10 科目）+ 执行率进度条（80%/100% 变色）、NSH Plot 环图（类别/时间分布）、科目点击看跨年度支出明细、支出表 CRUD + 凭证附件、Excel 批量导入（模板/拖入或选定即自动预览/批插）、预算导出、重建支出统计 |
 | **项目进度** | 原生 Canvas 甘特：任务表+时间轴对齐绘制（周/月刻度、依赖折线、里程碑菱形、今日线、进度实心条）、任务 Modal 表单（依赖多选）、整单事务保存（临时 id 映射回填）、XLSX/JSON/CSV 导出（拖拽排期见 TODO） |
 | **项目文档** | 7 列表格、项目/关键词/类型筛选、附件上传/查看/定位/下载/替换/删除（缺失实时核验标红）、Excel 导出、批量删除 |
 | **项目成果** | 9 列表格（名称/类型/状态/作者/提交/发表/期刊/备注/附件）、筛选 + 日期范围、附件管理、Excel 导出 |
@@ -90,7 +90,7 @@ cargo build --release --manifest-path native/Cargo.toml
 python .dsh-tmp\pack-portable.py
 ```
 
-产物 = `dist/portable/ResearchToolset/`（含 `ResearchToolset.exe` + `database/database.db` + `便携版说明.txt`）与 `dist/ResearchToolset-v<版本>-portable-win-x64.zip`。实测 v0.2.0：exe 45,288,448 B、zip 17,099,725 B（DEFLATE 9）。批次 D（表格统一）后重打包 = exe 45,276,672 B、zip 17,098,082 B（−11.8 KB，下面体积对比表的量级不变）。
+产物 = `dist/portable/ResearchToolset/`（含 `ResearchToolset.exe` + `database/database.db` + `便携版说明.txt`）与 `dist/ResearchToolset-v<版本>-portable-win-x64.zip`。实测 v0.2.0：exe 45,288,448 B、zip 17,099,725 B（DEFLATE 9）。批次 D（表格统一）后重打包 = exe 45,276,672 B、zip 17,098,082 B（−11.8 KB，下面体积对比表的量级不变）；批次 E（批量导入拖放 + 选定即自动解析）后 = exe 45,314,048 B、zip 17,103,822 B（+37.4 KB / +5.6 KB，量级不变）。
 
 - **exe 改名安全**：数据路径按 `current_exe()/database/database.db` 现算（`state.rs`），与文件名无关；`nsh.json` 不进包，程序不读它（构建期已由 `build.rs` 把图标写进 PE 资源）。
 - **不要**带 `database/last_db.txt`、`database/nsh_theme.txt`：那是本机状态，带上会把用户指向别人的库。
@@ -131,6 +131,7 @@ cargo run --example dump_project2_budget   # 导出示例项目预算
 
 ## 已知差异与 TODO（相对旧 Tauri 版）
 
+- 批量导入支持「拖文件进窗口」+「选定即自动解析预览」（批次 E · 2026-12-10，用户点名加的增强）：旧 `BatchImportDialog.tsx` 只有 `open()` 选择器、且选完必须再点一次「解析预览」；现在两条入口（选择器 / 拖放）合流走 `import_adopt` → 立刻解析。拖放 = NSH 原生 `onFileDragEnter` / `onFileDragLeave` / `onFileDrop`（载荷 `FileDragEvent` / `FileDropEvent` 在 `nsh_core::prelude`；Win32 侧 OLE `IDropTarget` + `CF_HDROP`，**子树里有监听才 `RegisterDragDrop`**，随弹窗挂载/注销，`nsh.json` 无需声明）。监听挂**页根**且只在导入弹窗打开期间挂上 ⇒ 整个窗口都是落点（弹窗标题栏、页脚、遮罩上松手都算）。拖入时「选择文件」那一行描 accent 边 + `accent@.06` 底、提示行翻成「松开鼠标即可载入该文件并自动解析预览」。uris 由 `Url::from_file_path` 造（`file:///D:/x/%E4%B8%AD%E6%96%87.xlsx`），`ui::file_uri_to_path` 负责还原（百分号按 UTF-8 解码 / 盘符前那个多出来的 `/` / `file://localhost/` / UNC / 少一个斜杠的 `file://D:/…`），`ui::first_dropped_file` 按 xlsx·xls·csv 白名单挑第一个**确为文件**的路径，一个都不合服走行内「无法导入：…」。偏差（逐条）：① NSH 无虚线边框能力 → 落点高亮用**实线** accent；② 「选择文件」那一行现包进 radius 4 的边框盒（旧版是一行裸控件），为的是让落点看得见；③ 选择器出错旧版静默无反应，本壳改行内「打开文件选择器失败：…」；④ 确认导入仍要人工点（旧语义不动）。**验证状态**：URI 解码 + 白名单 = 3 条单元测试绿（`cargo test --lib`，中文带空格文件名 / UNC / 少斜杠来源都钉住）；「落路径 → 自动解析 → 预览表 + 共解析 N 条」端到端实拍绿（3 行 xlsx，反斜杠路径回填显示，`确认导入` 由灰转蓝）；校验失败态也实拍（红字「导入文件校验失败：第 4 行存在无效的费用类别…」+ 按钮回「解析预览」）。**两件待人工复核**：真 Explorer 拖放（本会话的合成 OLE 拖拽起不动，`DoDragDrop` 卡在模态循环里）与系统文件选择器是否弹出（自动化里既没弹也没报错，详见 NOTES-API.md 批次 E）。
 - 表格全站统一成「支出管理表」形态（批次 D：外观 + 列宽拖拽）：唯一实现 = `ui::Cols`（列宽信号 + 表头右缘 6px 把手 + 让位列 + `title` 提示），常量照旧 JS `COL_MIN_W=40` / `COL_MAX_W=600` / 把手 `width:6` / `hover`+拖中 `accent@.4` / `cursor:col-resize`，**列宽不持久化**（旧版也不）。覆盖 7 张表：经费页支出表与预算树、清单、文档、成果、活动、设置页日志表；预算编制树 `.bt-tree` 与甘特左表 `.tl-tree` 是另一族真值，**有意未并入**。按「统一优先」授权的偏差（逐条）：① 旧页多条弹性列（成果/活动 4 条、预算树 3 条）→ **只留 1 条让位列**＝该页主文本列，其余弹性列转可拖定宽（取旧 `min-width` 档 140/130/140/160）；② 文本格一律带全值 tooltip（旧只有支出表写 `<td title>`）；③ 表头一律居中（设置页日志表头原为左对齐）；④ 勾选/单选格表头与行格统一左贴（文档页行首框原居中）；⑤ 日志表首次进 `head_row` 皮、行分隔线统一 `row_line()`；⑥ 让位列的实现从 CSS `1fr` 换成「实测容器宽 → px 轨道」，因为 NSH 的 `1fr` 不受最小宽约束（成果/活动页定宽之和 930~940 时让位列被压到 ~70、拖动可压到 0，行级 `min_w` 又被 `.w_full()` 压过无效），现按旧 fixed 表格真值实现「放不下时定宽按比例回缩、谁都不归零」。拖动语义 = 旧版：拖某列时其余列让位、拖过一下吞掉紧随的排序点击。
 - 表格家族边角回归 + 右键菜单收口（批次 C4）：经费页预算树父行底色改回旧三档（选中 `--row-selected-bg` > 总预算 `--total-row-bg` > 父行 `--header-bg`，此前两档是自创灰）、父行数值格补 `font-weight:600`、树标签格字号 13→12、执行率进度条轨道改 `--track-bg`、百分比字色改 `--text-secondary`、折叠箭头 hover 底 = 旧 `rgba(26,115,232,.1)`（**另一支蓝** #1a73e8）；清单页右键「复制」菜单转调 `ui::menu_backdrop`/`menu_at(Context)`/`menu_row`（旧 `.context-menu`：120 / 4 / 8 / 6·12 / 12），顺带修掉那页背板 `.inset(0)` 在 `overlay()` 里撑不开导致「点外面关不掉」的老问题。有意偏差：箭头 hover 的字色变蓝在 NSH 做不到（hover 样式改不了子文本）。
 - 筛选条全站收口（批次 C3）：唯一实现 = `ui::filter_bar()`（旧 `.expense-filter` 全站只有一套：`--bg` 底 / `gap:6px` / `padding:8px 12px` / 1px `--border` / radius 8 / 可换行）+ `ui::page_bg()`（旧 `--bg` #f5f5f5/#1f2123）+ `ui::FILTER_FIELD_H = 28`。修掉此前 6 页 6 样：底色 4 种（清单白、成果/活动/设置各一档自创灰、经费无底）、内衬与 gap 两种、圆角有硬编码，**文档页连容器都没抄**（旧页有 `.expense-filter`）；条内控件高度统一 28（旧条内 input/select 没写 height ≈ 自然高 28；表单里的框仍 30 = 旧 `.form-group input` 档，两档并存才对），此前只有活动页用对的 `Kind::Filter`（旧 `.expense-filter button{padding:4px 10px;background:var(--bg)}`）现覆盖到清单/成果/经费/设置/文档五页条内按钮。（批次 D 收尾时才发现经费页 `sub_filter` 与设置页日志筛选条仍是**同值手写**，现已一并转调 `ui::filter_bar()`。）

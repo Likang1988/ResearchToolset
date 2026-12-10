@@ -242,6 +242,10 @@ struct BatchImport {
     error: String,
     parsing: bool,
     importing: bool,
+    /// 批次 E：文件正拖在弹窗上（`onFileDragEnter` 置位）→「选择文件」那行高亮
+    dragging: bool,
+    /// 批次 E：拖进来的东西不受支持（与 `error`（解析校验失败）分开显示）
+    drag_error: String,
 }
 
 #[derive(Clone, PartialEq)]
@@ -2015,6 +2019,26 @@ pub fn Page() -> impl IntoElement {
         .child(dialog_layer(ctl))
         .child(voucher_menu_layer(ctl))
         .child(export_menu_layer(ctl))
+        // 批次 E：拖文件进窗口即导入。监听挂**页根**（= 整个窗口都是落点，弹窗的头尾和
+        // 遮罩上也能松手），且只在导入弹窗打开期间挂上 → OLE 拖放目标随弹窗注册/注销。
+        // 旧版（`BatchImportDialog.tsx`）没有拖放，属本轮按用户要求加的增强。
+        .when(
+            matches!(ctl.dlg.get(), Some(Dlg::Import(_))),
+            move |v| {
+                v.on_file_drag_enter({
+                    let ctl = ctl;
+                    move |_: &FileDragEvent| ctl.update_import(|x| x.dragging = true)
+                })
+                .on_file_drag_leave({
+                    let ctl = ctl;
+                    move || ctl.update_import(|x| x.dragging = false)
+                })
+                .on_file_drop({
+                    let ctl = ctl;
+                    move |e: &FileDropEvent| ctl.import_dropped(e.uris.clone())
+                })
+            },
+        )
         .into_element()
 }
 
@@ -3688,6 +3712,8 @@ impl Ctl {
             error: String::new(),
             parsing: false,
             importing: false,
+            dragging: false,
+            drag_error: String::new(),
         })));
     }
 
@@ -3701,14 +3727,16 @@ impl Ctl {
                     .filter(FileFilter::new("CSV", ["csv"])),
             )
             .await;
+            // 旧版：选择器出错就静默无反应；本壳把原因显示到弹窗里（用户取消不算错）
+            if let Err(e) = &answer {
+                let msg = format!("打开文件选择器失败：{e}");
+                ctl.update_import(|x| x.drag_error = msg);
+                return;
+            }
             let Ok(Some(paths)) = answer else { return };
             let Some(path) = paths.first() else { return };
-            let text = path.display().to_string();
-            ctl.update_import(|x| {
-                x.file_path = text;
-                x.rows = None;
-                x.error = String::new();
-            });
+            // 批次 E：选定即自动解析（旧版这里只落路径，要再点一次「解析预览」）
+            ctl.import_adopt(path.display().to_string());
         });
     }
 
@@ -3718,6 +3746,34 @@ impl Ctl {
             self.info("请先选择文件！");
             return;
         }
+        self.import_parse_path(path);
+    }
+
+    /// 批次 E：「落定路径 + 立刻解析」，选择器与拖放共用一条路。
+    fn import_adopt(self, path: String) {
+        self.update_import(|x| {
+            x.file_path = path.clone();
+            x.rows = None;
+            x.error = String::new();
+            x.drag_error = String::new();
+            x.dragging = false;
+        });
+        self.import_parse_path(path);
+    }
+
+    /// 批次 E：`onFileDrop` 的 uris → 白名单里第一个文件 → `import_adopt`；
+    /// 一个都不合服 → 行内提示（不动已选路径）。
+    fn import_dropped(self, uris: Vec<String>) {
+        match crate::ui::first_dropped_file(&uris, &["xlsx", "xls", "csv"]) {
+            Some(path) => self.import_adopt(path),
+            None => self.update_import(|x| {
+                x.dragging = false;
+                x.drag_error = "拖入的内容不受支持，只认 .xlsx / .xls / .csv 文件".to_string();
+            }),
+        }
+    }
+
+    fn import_parse_path(self, path: String) {
         let ctl = self;
         ctl.update_import(|x| {
             x.parsing = true;
@@ -4724,6 +4780,26 @@ fn import_dialog(ctl: Ctl) -> AnyElement {
                 .flex_row()
                 .items_center()
                 .gap_2()
+                // 落点高亮：拖文件在窗口上方时（监听挂页根，见 `fund()`）整行描 accent 边。
+                // NSH 没有虚线边框能力 → 实线 accent + 6% 底色（记 NOTES-API.md 批次 E）。
+                .px(px(10.0))
+                .py(px(8.0))
+                .rounded(px(crate::ui::FIELD_RADIUS))
+                .border(px(1.0))
+                .border_color(move || {
+                    if ctl.import_dragging() {
+                        crate::ui::accent()
+                    } else {
+                        theme().border
+                    }
+                })
+                .bg(move || {
+                    if ctl.import_dragging() {
+                        crate::ui::accent().opacity(0.06)
+                    } else {
+                        crate::ui::field_bg()
+                    }
+                })
                 .child(sub_label("选择文件:"))
                 .child(
                     text(move || {
@@ -4751,6 +4827,31 @@ fn import_dialog(ctl: Ctl) -> AnyElement {
                     move || ctl.import_select_file()
                 })),
         )
+        .child(
+            text(move || {
+                if ctl.import_dragging() {
+                    "松开鼠标即可载入该文件并自动解析预览"
+                } else {
+                    "也可直接把 .xlsx / .xls / .csv 文件拖进这个窗口，选定后自动解析预览"
+                }
+            })
+            .text_size(px(12.0))
+            .text_color(move || {
+                if ctl.import_dragging() {
+                    crate::ui::accent()
+                } else {
+                    theme().muted_foreground
+                }
+            }),
+        )
+        .child(dynamic(move || {
+            let err = ctl.import_str(|x| x.drag_error.clone());
+            if err.is_empty() {
+                None
+            } else {
+                Some(error_note("无法导入：", move || err.clone()).into_element())
+            }
+        }))
         .child(
             text("注意事项：\n1. 费用类别、开支内容和报账金额为必填项\n2. 费用类别必须是系统预设的类别之一\n3. 报账金额必须大于0\n4. 报账日期格式为YYYY-MM-DD，可为空")
                 .text_size(px(12.5))
@@ -4873,6 +4974,9 @@ fn import_dialog(ctl: Ctl) -> AnyElement {
 impl Ctl {
     fn import_busy_flag(self) -> bool {
         matches!(self.dlg.get(), Some(Dlg::Import(x)) if x.parsing)
+    }
+    fn import_dragging(self) -> bool {
+        matches!(self.dlg.get(), Some(Dlg::Import(x)) if x.dragging)
     }
     fn importing_flag(self) -> bool {
         matches!(self.dlg.get(), Some(Dlg::Import(x)) if x.importing)

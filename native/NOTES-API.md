@@ -462,3 +462,32 @@ target 目录有并发锁（别的 agent 同时在跑时输出 `Blocking waiting
 - `Td` 想要「右对齐但不带 `tabular-nums`」（清单页「总经费」旧版只写 `textAlign:right`、没挂 `.num`）时**不能**命名 `Td::right()`：撞 `V` 构建器已有的 CSS `.right(px)` setter（E0599）→ 用 `Td::at(Place)`（与 `Head::at` 对称）。
 - **事故记录（第二次踩同一坑）**：补丁脚本 `io.open(P,'w')` 一旦在 `write()` 之前抛异常（这次是 `newline='\\n'` 转义写错 → `ValueError: illegal newline value`），源文件已被截成 **0 字节**。恢复法（本轮实走通）= `git checkout HEAD -- <file>` + 按 `LastWriteTime` 顺序重放该文件的 `.dsh-tmp\*.py` 补丁 + 手工补未落脚本的改动（本轮 = `is_fill` 的 `i<8`、`count()`、`Td::at`）。**规矩**：① 脚本末尾写文件前先 `assert` 全部锚点，再 `tmp` 落地后 `os.replace`；② `newline` 一律 `chr(10)` 或干脆不写；③ 每次跑完立刻看 `(Get-Item file).Length` 非零。
 - 验证工具增补：`rt-run.ps1` 新 `-Drags 'x,y,dx'`（`RTK.Drag` = SetCursorPos → LEFTDOWN → 12×MOVE(25ms) → LEFTUP）、`-Move 'x,y'`（`RTK.Hover` = SetCursorPos + 一次 `MOUSEEVENTF_MOVE`，纯 SetCursorPos 不生成 WM_MOUSEMOVE，app 不会进 hover 态）、`-Clicks2`（拖后再点，验 swallow）。分隔线探针 = `.dsh-tmp\d8-head.py <png> <y物理> [x0] [x1]`（弱对比：阈值放到 4，笔画宽度过滤文字）、表头灰带定位 = `.dsh-tmp\d7-band.py`。
+
+## 批次 E（批量导入：拖文件进窗口 + 选定即自动解析 · 2026-12-10）
+
+真值出处 = `.dsh-tmp\old-src\BatchImportDialog.tsx`（194 行）：**没有**拖放，`selectFile` 只落路径并清空 `parsed`，解析必须点「解析预览」；弹窗宽 760、页脚四钮（下载模板 / 解析预览 / 取消 / 确认导入）。本轮按用户要求加两件事，属**授权增强**，README 已知差异同步记账。
+
+### 用到的 API（nsh 0.8.0 源码核实）
+
+- 事件名：`ops.rs:241-243` `FileDragEnter="onFileDragEnter"` / `FileDragLeave="onFileDragLeave"` / `FileDrop="onFileDrop"`。
+- 构建器（`element/builder.rs:1953/1961/1969`，`AnyElement` 侧 3704+）：`on_file_drag_enter(impl IntoListener<FileDragEvent,M>)`、`on_file_drag_leave(impl IntoListener<(),M>)`（**无载荷**，写 `move ||`）、`on_file_drop(impl IntoListener<FileDropEvent,M>)`。
+- 载荷（`element/events.rs:16/41`）：`FileDropEvent { uris: Vec<String>, mime_types, page_position, files }`、`FileDragEvent { uris, mime_types }`，两者都在 `nsh_core::prelude`。
+- Win32 实现 `nsh-platform-windows::file_drop`：`window_opened` + `events_changed` 两处决定注册（`RegisterDragDrop`），也就是**监听的有无直接决定窗口是不是 OLE 落点**，弹窗关掉监听消失即注销；命中用 `WindowFromPoint` 找落点视图，再按 `CF_HDROP` 取路径；`runtime/fs.rs::grant_user_files` 说明拖进来的文件**按其原路径**可读（沙箱只管 `fs` 能力，本壳 app 模式自己 `std::fs` 直读）。
+- uris 形状：`file_drop.rs:265` 用 `url::Url::from_file_path(path)` 造 → Windows 正品是 `file:///D:/…`，非 ASCII 走百分号编码。`nsh-core` 只在 `image.rs` 里有个私有 `percent_decode`，**没有公开的 URI→路径工具** → 自写 `ui::file_uri_to_path`（含 `file://localhost/`、UNC、少一个斜杠的来源）+ `ui::first_dropped_file`（白名单 + `is_file()`）。Rust 源里不写反斜杠字面量：`const BS: char = '\u{5c}'`、`const BS_S: &str = "\u{5c}"`（`str::replace` 的替换目标要 `&str`，不收 `char`，实测 E0308）。
+
+### 落点选择与状态
+
+监听最终挂**页根**（`fund()` 那个 `view()`，`.when(matches!(ctl.dlg.get(), Some(Dlg::Import(_))), …)`）而不是弹窗体：① 页根覆盖整窗，标题栏/页脚/遮罩上松手都吃得到；② 模态层是否参与拖放命中测试无法自动化证实，挂页根最不怕裁切；③ `.when` 用的是构建期 bool（读 `dlg` 信号 → 弹窗开关会让页根重渲染，代价=浅重建，子树都是 `dynamic`）。视觉反馈仍在弹窗里：`BatchImport` 加 `dragging` / `drag_error`，`Ctl::import_dragging()` 给皮层读。
+
+### 端到端验到与没验到的
+
+- 绿：`cargo test --lib` 3 条（`file_uri_decodes_drive_and_percent` / `file_uri_rejects_other_scheme_and_keeps_unc` / `first_dropped_file_filters_by_extension_and_existence`，本壳 crate 的首批测试）。
+- 绿：自动解析实拍。临时探针把「选择」按钮当拖放口（`RT_ADOPT=<路径>` → `import_dropped(vec![uri])`），走完整链 `import_dropped → first_dropped_file → file_uri_to_path → import_adopt → import_parse_path → 预览`：截图见路径回填（中文+空格文件名、反斜杠显示）、「共解析 3 条支出…」、预览表三行、`确认导入` 转蓝；换一张类别非法的表则见红字校验失败 + 按钮回「解析预览」。
+- 红（没验到，需人工）：**系统文件选择器不弹**。点「选择」后 1.2 s 内 `EnumWindows` 全系统找不到 `#32770`，`RUST_LOG=warn`（`-ErrLog` 用 cmd 把 stderr 收进文件）也只有出厂那条 `Tokens … is not supported` warn，既没有 `the file dialog failed` 也没有 UI 报错 ⇒ 判定 `pick_paths` 的请求没得到回答（`Answer` 挂住）而不是被平台拒绝。已把「选择器出错」从旧版的静默改成行内提示，人工一点就能看见真错。**同一份 `import_adopt` 代码在自动解析链路里已实测通**，所以只要选择器能弹出路径，「选定即自动解析」就是绿的。
+- 红（没验到）：**真拖放**。`rt-run.ps1` 加了 `-OleDrop`（STA 线程 + 隐形 2×2 源窗 `WS_EX_TRANSPARENT|WS_EX_TOOLWINDOW` + `DoDragDrop(FileDrop,[path],Copy)`），四次尝试都停在 `DoDragDrop` 里出不来（`joined=False`）：合成 `LEFTDOWN`/`SendInput(MOUSEEVENTF_MOVE)` 步进 14 次后注入 `LEFTUP`，OLE 拖放循环不认这次抬起。要验请直接用资源管理器拖一张 xlsx 进窗口（弹窗开着即可）。
+
+### 验证工具改动（`.dsh-tmp\rt-run.ps1`）
+
+- 本机显示器已从 2550×2051 那套变成 **5120×2160 @175 %DPI**（`AppliedDPI=168`），app 起来时窗口只有 ~1675 px 宽 → 老校准坐标全偏。现 `-WinW/-WinH`（默认 2550×2051）**带 SWP_SIZE 强制**成标定尺寸（不传 `SWP_NOSIZE`），所有既有坐标恢复可用；`-Move`/`-Drags`/`-Clicks2` 行为不变。
+- 新参：`-Pick 'x,y'`（点完等 1.2 s，找本进程树里的 `#32770` → `SetWindowTextW` 填文件名 → `WM_COMMAND/IDOK(1)` 接受，**按控件 ID 点「打开」，脚本保持 ASCII**）、`-Posted`（改用 `PostMessage` 投递 `WM_LBUTTONDOWN/UP`，避开注入式 LEFTUP 抢在弹窗出现后落到它身上）、`-OleFile <utf8.txt>`（路径从 UTF-8 文件读，中文文件名不进命令行不进 .ps1）、`-During`（拖放途中截图）、`-ErrLog`（cmd 包一层把 stderr 收文件，`env_logger` 只有这一条出口）、`DIAG`（打印全系统 `#32770`）。
+- 弹窗坐标实测：批量导入入口在**支出表单弹窗页脚左端**（不是工具栏！工具栏右组只有 添加/编辑/删除支出）＝(932,1566)；导入弹窗卡 x 610..1939（宽 760 逻辑 ✓）、文件行 y≈947、`选择` 按钮中心 (1841,947)、页脚 y≈1274（`解析预览` 850,1274 / `取消` 1713,1275）。
