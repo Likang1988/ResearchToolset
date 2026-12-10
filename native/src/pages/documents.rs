@@ -348,9 +348,6 @@ fn project_code(pid: i64) -> Option<String> {
         })
 }
 
-/// 上传/替换附件：选文件 → save_attachment 落规则目录 → update_document_file_path 写库。
-/// 上传/替换（批次 J·P2）：与成果页同走 `ui::attach_pick_and_write`。
-/// 附件动作菜单（旧 `.voucher-menu`：条目只有 button，宽度自适应 min-width 110）。
 /// 附件菜单（批次 J·P2）：条目只剩「关菜单 → 交分发器」，动作骨架全在 `ui::attach_dispatch`。
 fn att_menu(ctx: Ctx) -> Vec<AnyElement> {
     let close = {
@@ -691,7 +688,6 @@ fn attach_cell(row: &DocRow, ctx: Ctx) -> View {
     let missing = row.missing;
     // 批次 I（用户点名统一）：随经费页凭证皮 —— 24×24 📎/＋ 图标芯片，常态灰框、
     // hover 蓝框 + 8% 淡蓝底、缺失 destructive 红边；原「上传/缺失/附件 ▾」文字义转 tooltip。
-    let glyph = if has { "📎" } else { "＋" };
     let tip: &'static str = if !has {
         "添加附件"
     } else if missing {
@@ -707,53 +703,14 @@ fn attach_cell(row: &DocRow, ctx: Ctx) -> View {
         // 旧 `.voucher-menu` 的锚点 = 按钮矩形左上角。NSH 里 `Button` 组件的事件不带坐标
         // （press 被它自己吞成 ButtonEvent），所以这格手画并在 `PressEvent` 里取页面坐标。
         .child(
-            view()
-                .w(px(24.0))
-                .h(px(24.0))
-                .flex_shrink_0()
-                .flex_row()
-                .items_center()
-                .justify_center()
-                .rounded(px(crate::ui::FIELD_RADIUS))
-                .border(px(1.0))
-                .border_color(move || {
-                    if missing {
-                        theme().destructive
-                    } else {
-                        theme().border
-                    }
-                })
-                .bg(move || crate::ui::accent().opacity(0.0))
-                .tooltip(crate::ui::tip(text(tip)))
-                .cursor_pointer()
-                .hover(|s| {
-                    if missing {
-                        s.bg(move || crate::ui::adaptive(0xFDECEA, 0xFDECEA).opacity(0.5))
-                    } else {
-                        s.border_color(move || crate::ui::accent())
-                            .bg(move || crate::ui::accent().opacity(0.08))
-                    }
-                })
-                .active(|s| s.opacity(crate::ui::PRESS_OPACITY))
+            crate::ui::attach_chip(missing, tip)
                 .on_press_down(move |e: &PressEvent| {
                     let ctx = ctx;
                     ctx.att_xy.set((e.page_position.x.0, e.page_position.y.0));
                     ctx.att_id.set(id);
                     ctx.att_open.set(true);
                 })
-                .child(
-                    text(glyph)
-                        .text_size(px(14.0))
-                        .text_color(move || {
-                            if missing {
-                                theme().destructive
-                            } else if has {
-                                crate::ui::accent()
-                            } else {
-                                theme().muted_foreground
-                            }
-                        }),
-                ),
+                .child(crate::ui::attach_glyph(has, missing)),
         )
 }
 
@@ -1212,16 +1169,7 @@ fn attach_hooks(ctx: Ctx) -> crate::ui::AttachHooks {
         }),
         save_ctx: Rc::new(move |id| {
             let d = by_id(id)?;
-            let code = state::db()
-                .with(|c| -> Result<Option<String>, String> {
-                    Ok(project::list_projects(c).ok().and_then(|ps| {
-                        ps.into_iter()
-                            .find(|p| p.id == d.project_id)
-                            .and_then(|p| p.financial_code)
-                    }))
-                })
-                .ok()
-                .flatten();
+            let code = project_code(d.project_id);
             Some((
                 AttachmentKind::Default,
                 AttachmentContext {

@@ -999,7 +999,8 @@ impl Ctl {
     // ── 行内附件菜单（旧 handleAttachmentAction） ──
 
         /// 活动附件动作（批次 J·P2）：骨架在 `ui::attach_dispatch`。
-    fn att_action(self, row: RowVm, action: &'static str) {        let act = match action {
+    fn att_action(self, row: RowVm, action: &'static str) {
+        let act = match action {
             "view" => crate::ui::AttachAct::View,
             "open_path" => crate::ui::AttachAct::Reveal,
             "download" => crate::ui::AttachAct::Download,
@@ -1148,9 +1149,7 @@ fn matches(r: &RowVm, kw: &str, ft: &str, fs: &str, start: &str, end: &str) -> b
     true
 }
 
-/// 活动附件落盘（kind=Activity → `{root}/activities/{类别}/`；old 非空 = 替换并删旧）。
-// 批次 J·P2：`save_activity_attachment` 退役 —— 落盘统一走 `ui::attach_write`（core Activity kind 等价命名）。
-#[allow(dead_code)]
+/// 活动附件落盘（表单保存流专用；kind=Activity → `{root}/activities/{类别}/`；old 非空 = 替换并删旧）。
 fn save_activity_attachment(
     source: &Path,
     type_label: &str,
@@ -1312,36 +1311,7 @@ fn voucher_btn(ctl: Ctl, row: RowVm) -> AnyElement {
     } else {
         "添加附件"
     };
-    view()
-        .w(px(24.0))
-        .h(px(24.0))
-        .flex_shrink_0()
-        .flex_row()
-        .items_center()
-        .justify_center()
-        .rounded(px(crate::ui::FIELD_RADIUS))
-        .tooltip(crate::ui::tip(text(tip.to_string())))
-        .cursor_pointer()
-        .border(px(1.0))
-        .border_color(move || {
-            if missing {
-                theme().destructive
-            } else if has {
-                crate::ui::accent().opacity(0.4)
-            } else {
-                theme().border
-            }
-        })
-        .bg(move || crate::ui::accent().opacity(0.0))
-        .hover(|s| {
-            if missing {
-                s.bg(move || crate::ui::adaptive(0xFDECEA, 0xFDECEA).opacity(0.5))
-            } else {
-                s.border_color(move || crate::ui::accent())
-                    .bg(move || crate::ui::accent().opacity(0.08))
-            }
-        })
-        .active(|s| s.opacity(crate::ui::PRESS_OPACITY))
+    crate::ui::attach_chip(missing, tip)
         .on_press_down({
             let r = row.clone();
             move |e: &PressEvent| {

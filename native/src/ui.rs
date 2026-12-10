@@ -2173,7 +2173,7 @@ pub fn file_name_of(p: &str) -> String {
 /// 复制并建父目录（旧 activity 版超集语义；documents 旧版不建目录的差异被抹平=修复）。
 pub fn copy_with_parent_dir(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()> {
     if let Some(par) = dst.parent() {
-        std::fs::create_dir_all(par).ok();
+        std::fs::create_dir_all(par)?;
     }
     std::fs::copy(src, dst).map(|_| ())
 }
@@ -2234,6 +2234,7 @@ pub fn attach_dispatch(id: i64, act: AttachAct, hooks: &AttachHooks) {
             spawn(async move {
                 let answer = pick_save_path(
                     nsh_core::file_dialog::SaveDialog::new()
+                        .title("另存附件")
                         .file_name(file_name_of(&p))
                         .filter(nsh_core::file_dialog::FileFilter::new("所有文件", ["*"])),
                 )
@@ -2351,7 +2352,9 @@ pub fn sel_only(picked: Signal<Vec<i64>>, id: i64) {
 /// 表头全选：当前数 == 可见数 → 清空；否则全选。
 pub fn sel_toggle_all(picked: Signal<Vec<i64>>, ids: &[i64]) {
     let cur = picked.get_untracked();
-    if !ids.is_empty() && cur.len() == ids.len() {
+    // 包含式判定（终审 Important-4）：picked 里的 stale id 不算「已全选」。
+    let all_on = !ids.is_empty() && ids.iter().all(|id| cur.contains(id));
+    if all_on {
         picked.set(Vec::new());
     } else {
         picked.set(ids.to_vec());

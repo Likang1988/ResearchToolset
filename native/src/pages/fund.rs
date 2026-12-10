@@ -3465,9 +3465,7 @@ impl Ctl {
 
     // ── 凭证（旧 handleVoucherAction 逐动作） ──
 
-    /// 批次 F：把 `source` 落成该支出的凭证附件并回填路径 ——「上传 / 替换 / 拖到＋号」
-    /// 三条入口共用（旧版上传与替换本就同一支 `save_attachment`，拖放只是省掉选择器一步）。
-        /// 拖放直投（批次 J·P2）：与菜单替换共用 `ui::attach_write`（旧语义＝同一支 save_attachment）。
+    /// 拖放直投（批次 J·P2）：与菜单替换共用 `ui::attach_write`（旧三条入口＝同一支 save_attachment）。
     fn voucher_attach(self, e: ExpenseVm, source: &std::path::Path) {
         crate::ui::attach_write(
             &self.attach_hooks(),
@@ -3477,8 +3475,9 @@ impl Ctl {
         );
     }
 
-        /// 凭证动作（批次 J·P2）：骨架归 `ui::attach_dispatch`，本页只装配钩子。
-    fn voucher_action(self, e: ExpenseVm, action: &str) {        let act = match action {
+    /// 凭证动作（批次 J·P2）：骨架归 `ui::attach_dispatch`，本页只装配钩子。
+    fn voucher_action(self, e: ExpenseVm, action: &str) {
+        let act = match action {
             "view" => crate::ui::AttachAct::View,
             "open_path" => crate::ui::AttachAct::Reveal,
             "download" => crate::ui::AttachAct::Download,
@@ -3506,7 +3505,9 @@ impl Ctl {
                 Some((AttachmentKind::Expense, ctl.voucher_context(id, &row)))
             }),
             write_path: Rc::new(move |id, p| {
-                write_db("更新凭证路径失败", |c| expense::update_expense_voucher(c, id, p))
+                // 裸错误出钩子：`更新凭证路径失败：` 前缀由分发器统一加（终审 Important-2）。
+                state::db()
+                    .with(|c| expense::update_expense_voucher(c, id, p).map_err(|e| e.to_string()))
                     .map(|_| ())
                     .map_err(research_toolset_core::DbError::Other)
             }),

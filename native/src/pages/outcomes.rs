@@ -269,10 +269,6 @@ fn read_db<T>(what: &str, f: impl FnOnce(&Connection) -> Result<T, DbError>) -> 
 }
 
 /// 写成功后 `state::refresh()`（全体 computed 失效重查）。
-// 批次 J · P0：私有副本上提，转调公共件（实现见 ui.rs / state.rs）。
-fn write_db<T>(what: &str, f: impl FnOnce(&Connection) -> Result<T, DbError>) -> Result<T, String> {
-    state::write_db(what, ": ", f)
-}
 
 /// 旧 `refresh()`：按项目/全部拉成果 + `check_attachments` 校验（校验失败不阻断列表）。
 fn load_rows(project_id: Option<i64>) -> Result<Vec<OutcomeVm>, String> {
@@ -1003,7 +999,8 @@ impl Ctl {
     // ── 行内附件（旧 `handleAttachmentAction` 逐动作） ──
 
         /// 成果附件动作（批次 J·P2）：骨架在 `ui::attach_dispatch`。
-    fn attachment_action(self, o: OutcomeVm, action: &'static str) {        let act = match action {
+    fn attachment_action(self, o: OutcomeVm, action: &'static str) {
+        let act = match action {
             "view" => crate::ui::AttachAct::View,
             "open_path" => crate::ui::AttachAct::Reveal,
             "download" => crate::ui::AttachAct::Download,
@@ -1042,7 +1039,9 @@ impl Ctl {
                 ))
             }),
             write_path: Rc::new(move |id, p| {
-                write_db("更新附件路径失败", |c| outcome::update_outcome_attachment_path(c, id, p))
+                // 裸错误出钩子：前缀由分发器统一加（终审 Important-2）。
+                state::db()
+                    .with(|c| outcome::update_outcome_attachment_path(c, id, p).map_err(|e| e.to_string()))
                     .map(|_| ())
                     .map_err(research_toolset_core::DbError::Other)
             }),
@@ -1380,35 +1379,7 @@ fn attach_btn(ctl: Ctl, id: i64, has: bool, missing: bool) -> AnyElement {
     } else {
         "添加附件"
     };
-    let glyph = if has { "📎" } else { "＋" };
-    view()
-        .w(px(24.0))
-        .h(px(24.0))
-        .flex_shrink_0()
-        .flex_row()
-        .items_center()
-        .justify_center()
-        .rounded(px(crate::ui::FIELD_RADIUS))
-        .border(px(1.0))
-        .border_color(move || {
-            if missing {
-                theme().destructive
-            } else {
-                theme().border
-            }
-        })
-        .bg(move || crate::ui::accent().opacity(0.0))
-        .tooltip(crate::ui::tip(text(title)))
-        .cursor_pointer()
-        .hover(|s| {
-            if missing {
-                s.bg(move || crate::ui::adaptive(0xFDECEA, 0xFDECEA).opacity(0.5))
-            } else {
-                s.border_color(move || crate::ui::accent())
-                    .bg(move || crate::ui::accent().opacity(0.08))
-            }
-        })
-        .active(|s| s.opacity(crate::ui::PRESS_OPACITY))
+    crate::ui::attach_chip(missing, title)
         .on_press_down(move |e: &PressEvent| {
             // 批次 I（未即时刷新）：开菜单前重拉列表（日期边界有 bounds_init 卫兵，不动用户筛选）。
             ctl.reload();
@@ -1416,19 +1387,7 @@ fn attach_btn(ctl: Ctl, id: i64, has: bool, missing: bool) -> AnyElement {
             ctl.menu_xy.set((e.page_position.x.0, e.page_position.y.0));
             ctl.menu_for.set(if open { -1 } else { id });
         })
-        .child(
-            text(glyph)
-                .text_size(px(14.0))
-                .text_color(move || {
-                    if missing {
-                        theme().destructive
-                    } else if has {
-                        crate::ui::accent()
-                    } else {
-                        theme().muted_foreground
-                    }
-                }),
-        )
+        .child(crate::ui::attach_glyph(has, missing))
         .into_element()
 }
 
