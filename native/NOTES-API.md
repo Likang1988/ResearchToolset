@@ -494,3 +494,35 @@ target 目录有并发锁（别的 agent 同时在跑时输出 `Blocking waiting
 - 本机显示器已从 2550×2051 那套变成 **5120×2160 @175 %DPI**（`AppliedDPI=168`），app 起来时窗口只有 ~1675 px 宽 → 老校准坐标全偏。现 `-WinW/-WinH`（默认 2550×2051）**带 SWP_SIZE 强制**成标定尺寸（不传 `SWP_NOSIZE`），所有既有坐标恢复可用；`-Move`/`-Drags`/`-Clicks2` 行为不变。
 - 新参：`-Pick 'x,y'`（点完等 1.2 s，找本进程树里的 `#32770` → `SetWindowTextW` 填文件名 → `WM_COMMAND/IDOK(1)` 接受，**按控件 ID 点「打开」，脚本保持 ASCII**）、`-Posted`（改用 `PostMessage` 投递 `WM_LBUTTONDOWN/UP`，避开注入式 LEFTUP 抢在弹窗出现后落到它身上）、`-OleFile <utf8.txt>`（路径从 UTF-8 文件读，中文文件名不进命令行不进 .ps1）、`-During`（拖放途中截图）、`-ErrLog`（cmd 包一层把 stderr 收文件，`env_logger` 只有这一条出口）、`DIAG`（打印全系统 `#32770`）。
 - 弹窗坐标实测：批量导入入口在**支出表单弹窗页脚左端**（不是工具栏！工具栏右组只有 添加/编辑/删除支出）＝(932,1566)；导入弹窗卡 x 610..1939（宽 760 逻辑 ✓）、文件行 y≈947、`选择` 按钮中心 (1841,947)、页脚 y≈1274（`解析预览` 850,1274 / `取消` 1713,1275）。
+
+## nsh 0.8.0 → 0.9.0（文件对话框全族失效结案 · 2026-12-10）
+
+### 症状与取证（两次独立入口，都静默）
+
+1. 批量导入点「选择」：`RUST_LOG=trace` 全程 14 行，只有出厂那条 `Tokens … is not supported`，没有任何 file/pick/dialog 输出；`onPress on 3871` 证明处理器跑了；截图里弹窗还在、无红字。
+2. 支出表凭证菜单点「路径」（`reveal_path`）：菜单正常关闭，无资源管理器弹出。
+⇒ 判定整族 `Command::FileRequest`（`pick_paths` / `pick_save_path` / `open_path` / `reveal_path` / `move_to_trash`）无回音，而 `Answer` 既不 Ok 也不 Err。
+
+### 真因（0.8.0 vs 0.9.0 源码 diff，`nsh-platform-windows/src/file_requests.rs`）
+
+```
+-    let owner = surface.hwnd().0 as isize;
++    let owner = crate::presenting::window_for(surface).map_or(0, |h| h.0 as isize);
+     ...
+ unsafe fn show(dialog: &IFileDialog, owner: HWND) -> windows::core::Result<bool> {
++    let owner = (!owner.is_invalid()).then_some(owner);
+-    match unsafe { dialog.Show(Some(owner)) } {
++    match unsafe { dialog.Show(owner) } {
+```
+owner 句柄无效时 `Show(Some(HWND(0)))` 直接失败，而失败被 `ERROR_CANCELLED → Ok(false) → Ok(Vec::new())` 这条「取消」通路吃掉 ⇒ 上层看到 `Ok(None)`，与用户取消无法区分 ⇒ 静默。0.9.0 起没有可见窗口就**不传 owner**，同一 diff 也修了 `pick_files` 那条路。
+
+### 升级实测
+
+- `Cargo.toml` 三行版本号（nsh-core / nsh-base / nsh-platform-windows）；`cargo` 连带把 nsh-engine/gpu/i18n/js/macros/updater 全翻 0.9.0（`getrandom`、`r-efi`、新增 `regex-cursor` 一并跟进）。
+- 编译错误只有 1 个：`set_clipboard` → **`set_clipboard_text`**（清单页右键「复制」一处，projects.rs）。12 个 platform feature 全存在，告警仍是那 5 条 `progress.rs` 出厂死代码。
+- 端到端：点「选择」→ Win11 通用文件对话框弹出（标题 = `选择支出导入文件`、过滤 = `Excel (*.xlsx;*.xls)`、起始 = 文档目录、一直不关）= `.dsh-tmp\u-pick.png`。**「选定后自动解析」的续体（`import_adopt → import_parse_path → 预览`）在升级前已用同一支代码实拍过**（注入 URI 走 `import_dropped`，见上一节），picker 只是同一入口的另一半。
+
+### 验证工具的两条新教训
+
+- **`rt-run.ps1` 里写了一条中文注释 → `Add-Type` 直接语法炸**（PS 5.1 按 GBK 解 UTF-8 无 BOM，注释里的全角标点变乱码把 C# 解析器打崩）。这条仓里早就写着，本次是**第三次**踩同一坑：`.ps1` 保持纯 ASCII 没有例外，需要 CJK 一律走 UTF-8 文件传参（`-OleFile` 就是这么用的）。
+- Win11 的通用文件对话框是**跨进程宿主**：`EnumWindows` + 本壳 pid 集过滤找不到它（截图里明明在屏幕上）。新加 `-Type`：拿不到句柄就 `SendInput(KEYEVENTF_UNICODE)` 打字 + 回车；本次没落进文件名框（对话框不是前台窗，字被列表的 type-ahead 吃了），要真验这半条得手点一次「使用/打开」。

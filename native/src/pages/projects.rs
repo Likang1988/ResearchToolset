@@ -868,7 +868,7 @@ fn overlays(ctl: Ctl, projects: Rows) -> AnyElement {
                                 let ctl = ctl;
                                 let clip = text_.clone();
                                 move || {
-                                    let _ = set_clipboard(clip.clone());
+                                    let _ = set_clipboard_text(clip.clone());
                                     ctl.menu.set(None);
                                 }
                             },

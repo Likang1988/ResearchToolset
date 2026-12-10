@@ -19,7 +19,7 @@
 
 ## 技术栈
 
-- **Native Shell (longbridge/nsh) 0.8.0** — 全平台原生 UI 框架；Windows 后端 Direct2D + DirectWrite，界面即 Rust 组件（signal/computed 细粒度响应），无 WebView
+- **Native Shell (longbridge/nsh) 0.9.0** — 全平台原生 UI 框架；Windows 后端 Direct2D + DirectWrite，界面即 Rust 组件（signal/computed 细粒度响应），无 WebView
 - **nsh-core / nsh-base** — 布局（Taffy）、Plot 图表、dialog/select/date-picker/alert_dialog、文件对话框等无皮基础件
 - **rusqlite 0.37**（bundled）/ **calamine 0.36** / **rust_xlsxwriter 0.97** / **chrono** / **thiserror 2** — 数据层（均在 core）
 - 业务逻辑独立 crate `research-toolset-core`（UI 无关），壳直连调用，**无 IPC**
@@ -90,7 +90,7 @@ cargo build --release --manifest-path native/Cargo.toml
 python .dsh-tmp\pack-portable.py
 ```
 
-产物 = `dist/portable/ResearchToolset/`（含 `ResearchToolset.exe` + `database/database.db` + `便携版说明.txt`）与 `dist/ResearchToolset-v<版本>-portable-win-x64.zip`。实测 v0.2.0：exe 45,288,448 B、zip 17,099,725 B（DEFLATE 9）。批次 D（表格统一）后重打包 = exe 45,276,672 B、zip 17,098,082 B（−11.8 KB，下面体积对比表的量级不变）；批次 E（批量导入拖放 + 选定即自动解析）后 = exe 45,314,048 B、zip 17,103,822 B；同批落点改挂弹窗卡片后 = exe 45,316,096 B、zip 17,105,627 B（+39.4 KB / +7.5 KB 累计，量级不变）。
+产物 = `dist/portable/ResearchToolset/`（含 `ResearchToolset.exe` + `database/database.db` + `便携版说明.txt`）与 `dist/ResearchToolset-v<版本>-portable-win-x64.zip`。实测 v0.2.0：exe 45,288,448 B、zip 17,099,725 B（DEFLATE 9）。批次 D（表格统一）后重打包 = exe 45,276,672 B、zip 17,098,082 B（−11.8 KB，下面体积对比表的量级不变）；批次 E（批量导入拖放 + 选定即自动解析）后 = exe 45,314,048 B、zip 17,103,822 B；同批落点改挂弹窗卡片后 = exe 45,316,096 B、zip 17,105,627 B；升 nsh 0.9.0 后 = exe **46,340,608 B**、zip **17,470,070 B**（框架本体涨 1.0 MB / zip 涨 365 KB，对比表里 NSH 侧体积按此重述，与 Tauri 版的量级结论不变）。
 
 - **exe 改名安全**：数据路径按 `current_exe()/database/database.db` 现算（`state.rs`），与文件名无关；`nsh.json` 不进包，程序不读它（构建期已由 `build.rs` 把图标写进 PE 资源）。
 - **不要**带 `database/last_db.txt`、`database/nsh_theme.txt`：那是本机状态，带上会把用户指向别人的库。
@@ -130,6 +130,8 @@ cargo run --example dump_project2_budget   # 导出示例项目预算
 两条瘦身实测为负结果，别再做：`[profile.release] strip="symbols" + lto="thin"` → 45,288,448 → **45,701,120 B（反涨）**；砍 `nsh-platform-windows` 的 `emoji-picker/highlight/math/rich-editor/term/websocket` 六个 feature → 44,800,512 B（只省 0.47 MiB）。
 
 ## 已知差异与 TODO（相对旧 Tauri 版）
+
+- nsh 0.8.0 → **0.9.0 升级（2026-12-10，文件对话框全族失效的结案）**：0.8.0 里 `nsh-platform-windows::file_requests` 把可能无效的 owner 句柄硬塞给 `IFileOpenDialog::Show(Some(hwnd))`，对话框开不出来、失败码又落进「用户取消」分支（`ERROR_CANCELLED → Ok(None)`）⇒ **既不弹框也不报错、日志一片安静**。本壳受影响的是整族文件请求：批量导入「选择」、凭证 上传/替换/查看/下载/路径、导出 Excel 另存为、文档/活动/成果页附件上传。0.9.0 的改法 = `presenting::window_for(surface).map_or(0,…)` + `(!owner.is_invalid()).then_some(owner)`（无可见窗口就传 None），实测点「选择」系统文件框正常弹出（标题「选择支出导入文件」、筛选 `Excel (*.xls…)`、宿主 = 本壳 exe、不再自杀）。升级代价只有 1 处 API 改名（`set_clipboard` → `set_clipboard_text`，清单页右键复制），其余 12 个 feature 与全部用面兼容，告警数不变；`cargo` 依赖树连带 nsh-base/engine/gpu/i18n/js/macros/updater 一起翻到 0.9.0。
 
 - 批量导入支持「拖文件进窗口」+「选定即自动解析预览」（批次 E · 2026-12-10，用户点名加的增强）：旧 `BatchImportDialog.tsx` 只有 `open()` 选择器、且选完必须再点一次「解析预览」；现在两条入口（选择器 / 拖放）合流走 `import_adopt` → 立刻解析。拖放 = NSH 原生 `onFileDragEnter` / `onFileDragLeave` / `onFileDrop`（载荷 `FileDragEvent` / `FileDropEvent` 在 `nsh_core::prelude`；Win32 侧 OLE `IDropTarget` + `CF_HDROP`，**子树里有监听才 `RegisterDragDrop`**，随弹窗挂载/注销，`nsh.json` 无需声明）。监听挂**弹窗卡片**（新壳 `ui::dialog_shell_files`；NSH 的拖放命中**以 Modal 为界**——`input::file_drop_target` 从最内层视图往上找监听，撞见 `ViewKind::Modal` 即返回 None，所以原生弹窗开着时挂页根/窗口的监听永远选不到，实测就是🚫）⇒ 弹窗的标题栏、体、页脚任意位置松手都算落点，弹窗以外（遮罩）照旧🚫。拖入时「选择文件」那一行描 accent 边 + `accent@.06` 底、提示行翻成「松开鼠标即可载入该文件并自动解析预览」。uris 由 `Url::from_file_path` 造（`file:///D:/x/%E4%B8%AD%E6%96%87.xlsx`），`ui::file_uri_to_path` 负责还原（百分号按 UTF-8 解码 / 盘符前那个多出来的 `/` / `file://localhost/` / UNC / 少一个斜杠的 `file://D:/…`），`ui::first_dropped_file` 按 xlsx·xls·csv 白名单挑第一个**确为文件**的路径，一个都不合服走行内「无法导入：…」。偏差（逐条）：① NSH 无虚线边框能力 → 落点高亮用**实线** accent；② 「选择文件」那一行现包进 radius 4 的边框盒（旧版是一行裸控件），为的是让落点看得见；③ 选择器出错旧版静默无反应，本壳改行内「打开文件选择器失败：…」；④ 确认导入仍要人工点（旧语义不动）。**验证状态**：URI 解码 + 白名单 = 3 条单元测试绿（`cargo test --lib`，中文带空格文件名 / UNC / 少斜杠来源都钉住）；「落路径 → 自动解析 → 预览表 + 共解析 N 条」端到端实拍绿（3 行 xlsx，反斜杠路径回填显示，`确认导入` 由灰转蓝）；校验失败态也实拍（红字「导入文件校验失败：第 4 行存在无效的费用类别…」+ 按钮回「解析预览」）。**两件待人工复核**：真 Explorer 拖放（第一版监听挂页根 → 用户实测⛔拖不进，已按「NSH 拖放命中以 Modal 为界」改挂弹窗卡片，待再拖一次确认；本会话的合成 OLE 拖拽起不动，`DoDragDrop` 卡在模态循环里）与系统文件选择器是否弹出（自动化里既没弹也没报错，详见 NOTES-API.md 批次 E）。
 - 表格全站统一成「支出管理表」形态（批次 D：外观 + 列宽拖拽）：唯一实现 = `ui::Cols`（列宽信号 + 表头右缘 6px 把手 + 让位列 + `title` 提示），常量照旧 JS `COL_MIN_W=40` / `COL_MAX_W=600` / 把手 `width:6` / `hover`+拖中 `accent@.4` / `cursor:col-resize`，**列宽不持久化**（旧版也不）。覆盖 7 张表：经费页支出表与预算树、清单、文档、成果、活动、设置页日志表；预算编制树 `.bt-tree` 与甘特左表 `.tl-tree` 是另一族真值，**有意未并入**。按「统一优先」授权的偏差（逐条）：① 旧页多条弹性列（成果/活动 4 条、预算树 3 条）→ **只留 1 条让位列**＝该页主文本列，其余弹性列转可拖定宽（取旧 `min-width` 档 140/130/140/160）；② 文本格一律带全值 tooltip（旧只有支出表写 `<td title>`）；③ 表头一律居中（设置页日志表头原为左对齐）；④ 勾选/单选格表头与行格统一左贴（文档页行首框原居中）；⑤ 日志表首次进 `head_row` 皮、行分隔线统一 `row_line()`；⑥ 让位列的实现从 CSS `1fr` 换成「实测容器宽 → px 轨道」，因为 NSH 的 `1fr` 不受最小宽约束（成果/活动页定宽之和 930~940 时让位列被压到 ~70、拖动可压到 0，行级 `min_w` 又被 `.w_full()` 压过无效），现按旧 fixed 表格真值实现「放不下时定宽按比例回缩、谁都不归零」。拖动语义 = 旧版：拖某列时其余列让位、拖过一下吞掉紧随的排序点击。
