@@ -1015,110 +1015,67 @@ impl Ctl {
 
     // ── 行内附件菜单（旧 handleAttachmentAction） ──
 
-    fn att_action(self, row: RowVm, action: &'static str) {
-        self.att_menu.set(-1);
-        // 批次 I（未即时刷新）：先重拉再按 id 现取快照，防陈旧路径。
-        self.reload();
-        let Some(row) = self.rows.get_untracked().into_iter().find(|r| r.id == row.id) else {
-            self.info("该活动记录已不存在");
-            return;
+        /// 活动附件动作（批次 J·P2）：骨架在 `ui::attach_dispatch`。
+    fn att_action(self, row: RowVm, action: &'static str) {        let act = match action {
+            "view" => crate::ui::AttachAct::View,
+            "open_path" => crate::ui::AttachAct::Reveal,
+            "download" => crate::ui::AttachAct::Download,
+            "upload" | "replace" => crate::ui::AttachAct::Replace,
+            _ => crate::ui::AttachAct::Delete,
         };
-        let path = row.attachment.clone();
-        // 只读动作前置检查：文件已被程序外删除
-        if path.is_some() && row.missing && matches!(action, "view" | "download" | "open_path") {
-            self.info(crate::ui::missing_hint("活动"));
-            return;
-        }
+        crate::ui::attach_dispatch(row.id, act, &self.attach_hooks());
+    }
+
+    fn attach_hooks(self) -> crate::ui::AttachHooks {
+        use std::rc::Rc;
         let ctl = self;
-        match action {
-            "view" => {
-                let Some(p) = path else {
-                    self.info("附件不存在");
-                    return;
-                };
-                spawn(async move {
-                    if let Err(e) = open_path(&p).await {
-                        ctl.info(format!("无法打开附件：{e}"));
-                    }
-                });
-            }
-            "open_path" => {
-                let Some(p) = path else {
-                    self.info("附件不存在");
-                    return;
-                };
-                spawn(async move {
-                    if reveal_path(&p).await.is_err() {
-                        let dir = Path::new(&p).parent().map(Path::to_path_buf);
-                        if let Some(dir) = dir {
-                            if let Err(e) = open_path(dir).await {
-                                ctl.info(format!("无法打开附件路径：{e}"));
-                            }
-                        }
-                    }
-                });
-            }
-            "download" => {
-                let Some(p) = path else {
-                    self.info("附件不存在");
-                    return;
-                };
-                let name = file_name_of(&p);
-                spawn(async move {
-                    let answer = pick_save_path(
-                        SaveDialog::new()
-                            .file_name(&name)
-                            .filter(FileFilter::new("所有文件", ["*"])),
-                    )
-                    .await;
-                    let Ok(Some(dest)) = answer else { return };
-                    match copy_file(Path::new(&p), &dest) {
-                        Ok(()) => ctl.info(format!("附件已保存到：\n{}", dest.display())),
-                        Err(e) => ctl.info(format!("保存附件失败：{e}")),
-                    }
-                });
-            }
-            "upload" | "replace" => {
-                let old = path.clone().map(PathBuf::from);
-                let type_label = row.r#type.clone();
-                let id = row.id;
-                spawn(async move {
-                    let answer = pick_paths(OpenDialog::files().title("选择活动附件文件")).await;
-                    let Ok(Some(files)) = answer else { return };
-                    let Some(src) = files.first() else { return };
-                    let new = match save_activity_attachment(src, &type_label, old.as_deref()) {
-                        Ok(p) => p.to_string_lossy().into_owned(),
-                        Err(e) => {
-                            ctl.info(format!("更新活动附件失败：{e}"));
-                            return;
-                        }
-                    };
-                    let r = ctl.read_str(|c| {
-                        let a = activity::get_activity_by_id(c, id)
-                            .map_err(|e| e.to_string())?
-                            .ok_or_else(|| "活动记录不存在".to_string())?;
-                        let row = RowVm::of(a, false);
-                        activity::update_activity(c, id, row.input(Some(new.clone())))
-                            .map_err(|e| e.to_string())
-                    });
-                    match r {
-                        Ok(()) => ctl.wrote(),
-                        Err(e) => ctl.info(format!("更新活动附件失败：{e}")),
-                    }
-                });
-            }
-            _ => {
-                // delete：无附件先提示，再开「确认删除附件」弹窗
-                if path.is_none() {
-                    self.info("没有可删除的附件");
-                    return;
+        crate::ui::AttachHooks {
+            refetch: Rc::new(move |id| {
+                ctl.reload();
+                ctl.rows
+                    .get_untracked()
+                    .into_iter()
+                    .find(|r| r.id == id)
+                    .map(|r| (r.attachment.clone(), r.missing))
+            }),
+            save_ctx: Rc::new(move |id| {
+                let r = ctl.rows.get_untracked().into_iter().find(|r| r.id == id)?;
+                Some((
+                    AttachmentKind::Activity,
+                    AttachmentContext {
+                        financial_code: None,
+                        category: Some(r.r#type.clone()),
+                        amount: None,
+                        date: None,
+                        base_folder: None,
+                    },
+                ))
+            }),
+            write_path: Rc::new(move |id, p| {
+                ctl.read_str(|c| {
+                    let a = activity::get_activity_by_id(c, id)
+                        .map_err(|e| e.to_string())?
+                        .ok_or_else(|| "活动记录不存在".to_string())?;
+                    let row = RowVm::of(a, false);
+                    activity::update_activity(c, id, row.input(p.clone()))
+                        .map_err(|e| e.to_string())
+                })
+                .map_err(research_toolset_core::DbError::Other)
+            }),
+            after_write: Rc::new(move || ctl.wrote()),
+            notify: Rc::new(move |m| ctl.info(m)),
+            noun: "活动",
+            picker_title: "选择活动附件文件",
+            confirm: Some(Rc::new(move |id| {
+                if let Some(r) = ctl.rows.get_untracked().into_iter().find(|r| r.id == id) {
+                    ctl.att_ask.set(Some(AttAsk { row: r }));
                 }
-                self.att_ask.set(Some(AttAsk { row }));
-            }
+            })),
         }
     }
 
     /// 旧 `executeAttachmentDelete`。
+        /// 旧 `executeAttachmentDelete`（批次 J·P2）：modal 确认后走统一提交口。
     fn confirm_att_delete(self) {
         let Some(row) = self.att_ask.get_untracked().map(|a| a.row) else {
             return;
@@ -1127,24 +1084,7 @@ impl Ctl {
         let Some(p) = row.attachment.clone() else {
             return;
         };
-        let ctl = self;
-        spawn(async move {
-            if let Err(e) = attachments::delete_attachment(Path::new(&p)) {
-                ctl.info(format!("删除附件失败：{e}"));
-                return;
-            }
-            let r = ctl.read_str(|c| {
-                let a = activity::get_activity_by_id(c, row.id)
-                    .map_err(|e| e.to_string())?
-                    .ok_or_else(|| "活动记录不存在".to_string())?;
-                let cur = RowVm::of(a, false);
-                activity::update_activity(c, row.id, cur.input(None)).map_err(|e| e.to_string())
-            });
-            match r {
-                Ok(()) => ctl.wrote(),
-                Err(e) => ctl.info(format!("删除附件失败：{e}")),
-            }
-        });
+        crate::ui::attach_delete_commit(&self.attach_hooks(), row.id, p);
     }
 
     /// 表单「选择文件 / 重新选择替换」。
@@ -1226,6 +1166,8 @@ fn matches(r: &RowVm, kw: &str, ft: &str, fs: &str, start: &str, end: &str) -> b
 }
 
 /// 活动附件落盘（kind=Activity → `{root}/activities/{类别}/`；old 非空 = 替换并删旧）。
+// 批次 J·P2：`save_activity_attachment` 退役 —— 落盘统一走 `ui::attach_write`（core Activity kind 等价命名）。
+#[allow(dead_code)]
 fn save_activity_attachment(
     source: &Path,
     type_label: &str,

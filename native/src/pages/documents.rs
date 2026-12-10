@@ -12,6 +12,7 @@
 //! 共享小 helper 内联在本文件（同构三页各自内联一份，禁建共享文件）。
 
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use crate::ui::{ColDrag, RowLadder};
 
 
@@ -352,55 +353,9 @@ fn project_code(pid: i64) -> Option<String> {
 }
 
 /// 上传/替换附件：选文件 → save_attachment 落规则目录 → update_document_file_path 写库。
-fn upload_attachment(ctx: Ctx, id: i64) {
-    ctx.att_open.set(false);
-    let answer = pick_paths(OpenDialog::files().title("选择文档文件"));
-    spawn(async move {
-        let Ok(Some(files)) = answer.await else {
-            return;
-        };
-        let Some(src) = files.into_iter().next() else {
-            return;
-        };
-        let result = state::db().with(|c| {
-            let d = document::get_document_by_id(c, id)
-                .map_err(|e| e.to_string())?
-                .ok_or("文档记录不存在")?;
-            let code = project::list_projects(c)
-                .ok()
-                .and_then(|ps| {
-                    ps.into_iter()
-                        .find(|p| p.id == d.project_id)
-                        .and_then(|p| p.financial_code)
-                });
-            let att_ctx = AttachmentContext {
-                financial_code: code,
-                category: Some(d.doc_type.clone()),
-                amount: None,
-                date: None,
-                base_folder: Some("documents".into()),
-            };
-            let old = d.file_path.clone().map(PathBuf::from);
-            let new = attachments::save_attachment(
-                state::db().root_dir(),
-                AttachmentKind::Default,
-                &src,
-                &att_ctx,
-                old.as_deref(),
-            )
-            .map_err(|e| e.to_string())?;
-            document::update_document_file_path(c, id, Some(new.to_string_lossy().into_owned()))
-                .map_err(|e| e.to_string())
-        });
-        match result {
-            Ok(()) => state::refresh(),
-            Err(e) => state::report_error(format!("更新文档附件失败：{e}")),
-        }
-    });
-}
-
-
+/// 上传/替换（批次 J·P2）：与成果页同走 `ui::attach_pick_and_write`。
 /// 附件动作菜单（旧 `.voucher-menu`：条目只有 button，宽度自适应 min-width 110）。
+/// 附件菜单（批次 J·P2）：条目只剩「关菜单 → 交分发器」，动作骨架全在 `ui::attach_dispatch`。
 fn att_menu(ctx: Ctx) -> Vec<AnyElement> {
     let close = {
         let ctx = ctx;
@@ -415,146 +370,34 @@ fn att_menu(ctx: Ctx) -> Vec<AnyElement> {
         )];
     };
     let id = d.id;
-    let mut out: Vec<AnyElement> = Vec::new();
-    match d.file_path.clone() {
-        None => {
-            out.push(crate::ui::menu_row(
-                crate::ui::MenuKind::Voucher,
-                "上传附件",
-                false,
-                move || {
-                    close();
-                    upload_attachment(ctx, id);
-                },
-            ));
+    let mut items: Vec<AnyElement> = Vec::new();
+    if d.file_path.is_some() {
+        for (label, act) in [
+            ("查看", crate::ui::AttachAct::View),
+            ("路径", crate::ui::AttachAct::Reveal),
+            ("下载", crate::ui::AttachAct::Download),
+            ("替换", crate::ui::AttachAct::Replace),
+        ] {
+            let c = close.clone();
+            items.push(crate::ui::menu_row(crate::ui::MenuKind::Voucher, label, false, move || {
+                c();
+                crate::ui::attach_dispatch(id, act, &attach_hooks(ctx));
+            }));
         }
-        Some(p) => {
-            {
-                // 查看
-                let p = p.clone();
-                let o = ctx.att_open;
-                out.push(
-                    crate::ui::menu_row(crate::ui::MenuKind::Voucher, "查看", false, move || {
-                        o.set(false);
-                        if !Path::new(&p).is_file() {
-                            show_alert("附件缺失", crate::ui::missing_hint("文档"));
-                            return;
-                        }
-                        let p = p.clone();
-                        spawn(async move {
-                            if let Err(e) = open_path(&p).await {
-                                state::report_error(format!("无法打开附件: {e}"));
-                            }
-                        });
-                    })
-                    .into_element(),
-                );
-            }
-            {
-                // 路径（资源管理器定位，失败退回打开所在目录）
-                let p = p.clone();
-                let o = ctx.att_open;
-                out.push(
-                    crate::ui::menu_row(crate::ui::MenuKind::Voucher, "路径", false, move || {
-                        o.set(false);
-                        if !Path::new(&p).is_file() {
-                            show_alert("附件缺失", crate::ui::missing_hint("文档"));
-                            return;
-                        }
-                        let dir = Path::new(&p).parent().map(Path::to_path_buf);
-                        let p = p.clone();
-                        spawn(async move {
-                            if reveal_path(&p).await.is_err() {
-                                if let Some(dir) = dir {
-                                    if let Err(e) = open_path(dir).await {
-                                        state::report_error(format!("无法打开附件路径: {e}"));
-                                    }
-                                }
-                            }
-                        });
-                    })
-                    .into_element(),
-                );
-            }
-            {
-                // 下载 = 另存副本（目标已存在直接覆盖，从简）
-                let p = p.clone();
-                let o = ctx.att_open;
-                out.push(
-                    crate::ui::menu_row(crate::ui::MenuKind::Voucher, "下载", false, move || {
-                        o.set(false);
-                        if !Path::new(&p).is_file() {
-                            show_alert("附件缺失", crate::ui::missing_hint("文档"));
-                            return;
-                        }
-                        let name = Path::new(&p)
-                            .file_name()
-                            .map(|s| s.to_string_lossy().into_owned())
-                            .unwrap_or_else(|| "attachment".into());
-                        let src = p.clone();
-                        let answer =
-                            pick_save_path(SaveDialog::new().file_name(name).title("另存附件"));
-                        spawn(async move {
-                            let Ok(Some(dest)) = answer.await else {
-                                return;
-                            };
-                            match std::fs::copy(&src, &dest) {
-                                Ok(_) => show_alert(
-                                    "附件已保存",
-                                    format!("{}", dest.to_string_lossy()),
-                                ),
-                                Err(e) => state::report_error(format!("保存附件失败：{e}")),
-                            }
-                        });
-                    })
-                    .into_element(),
-                );
-            }
-            out.push(crate::ui::menu_row(
-                crate::ui::MenuKind::Voucher,
-                "替换",
-                false,
-                move || {
-                    close();
-                    upload_attachment(ctx, id);
-                },
-            ));
-            out.push(crate::ui::menu_divider());
-            {
-                // 删除附件：确认 → 删文件 + 路径置空
-                let p = p.clone();
-                let o = ctx.att_open;
-                out.push(
-                    crate::ui::menu_row(crate::ui::MenuKind::Voucher, "删除", true, move || {
-                        o.set(false);
-                        let p = p.clone();
-                        confirm_delete(
-                            "确定要删除该文档的附件文件吗？此操作不可恢复。".to_string(),
-                            move || {
-                                spawn(async move {
-                                    if let Err(e) = attachments::delete_attachment(Path::new(&p)) {
-                                        state::report_error(format!("删除附件失败：{e}"));
-                                        return;
-                                    }
-                                    let r = state::db().with(|c| {
-                                        document::update_document_file_path(c, id, None)
-                                            .map_err(|e| e.to_string())
-                                    });
-                                    match r {
-                                        Ok(()) => state::refresh(),
-                                        Err(e) => state::report_error(format!("清除附件路径失败：{e}")),
-                                    }
-                                });
-                            },
-                        );
-                    })
-                    .into_element(),
-                );
-            }
-        }
+        items.push(crate::ui::menu_divider());
+        let c = close.clone();
+        items.push(crate::ui::menu_row(crate::ui::MenuKind::Voucher, "删除", true, move || {
+            c();
+            crate::ui::attach_dispatch(id, crate::ui::AttachAct::Delete, &attach_hooks(ctx));
+        }));
+    } else {
+        let c = close.clone();
+        items.push(crate::ui::menu_row(crate::ui::MenuKind::Voucher, "上传附件", false, move || {
+            c();
+            crate::ui::attach_dispatch(id, crate::ui::AttachAct::Replace, &attach_hooks(ctx));
+        }));
     }
-    let _ = close;
-    out
+    items
 }
 
 /// 打开新增表单。
@@ -1355,4 +1198,54 @@ pub fn Page() -> impl IntoElement {
         )
         // 新增/编辑表单窗
         .child(form_dialog(ctx))
+}
+
+/// 附件钩子（批次 J·P2）：文档页现查库形态（无缓存行集），提示走顶栏通道 show_alert。
+fn attach_hooks(ctx: Ctx) -> crate::ui::AttachHooks {
+    let _ = ctx;
+    crate::ui::AttachHooks {
+        refetch: Rc::new(move |id| {
+            by_id(id).map(|d| {
+                let miss = d
+                    .file_path
+                    .as_ref()
+                    .map(|p| !std::path::Path::new(p).is_file())
+                    .unwrap_or(false);
+                (d.file_path.clone(), miss)
+            })
+        }),
+        save_ctx: Rc::new(move |id| {
+            let d = by_id(id)?;
+            let code = state::db()
+                .with(|c| -> Result<Option<String>, String> {
+                    Ok(project::list_projects(c).ok().and_then(|ps| {
+                        ps.into_iter()
+                            .find(|p| p.id == d.project_id)
+                            .and_then(|p| p.financial_code)
+                    }))
+                })
+                .ok()
+                .flatten();
+            Some((
+                AttachmentKind::Default,
+                AttachmentContext {
+                    financial_code: code,
+                    category: Some(d.doc_type.clone()),
+                    amount: None,
+                    date: None,
+                    base_folder: Some("documents".into()),
+                },
+            ))
+        }),
+        write_path: Rc::new(move |id, p| {
+            state::db()
+                .with(|c| document::update_document_file_path(c, id, p).map_err(|e| e.to_string()))
+                .map_err(research_toolset_core::DbError::Other)
+        }),
+        after_write: Rc::new(|| state::refresh()),
+        notify: Rc::new(move |m| show_alert("提示", m)),
+        noun: "文档",
+        picker_title: "选择文档文件",
+        confirm: None,
+    }
 }

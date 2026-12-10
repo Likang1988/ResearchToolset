@@ -3483,137 +3483,54 @@ impl Ctl {
 
     /// 批次 F：把 `source` 落成该支出的凭证附件并回填路径 ——「上传 / 替换 / 拖到＋号」
     /// 三条入口共用（旧版上传与替换本就同一支 `save_attachment`，拖放只是省掉选择器一步）。
+        /// 拖放直投（批次 J·P2）：与菜单替换共用 `ui::attach_write`（旧语义＝同一支 save_attachment）。
     fn voucher_attach(self, e: ExpenseVm, source: &std::path::Path) {
-        let ctx = self.voucher_context(e.id, &e);
-        match research_toolset_core::attachments::save_attachment(
-            state::db().root_dir(),
-            AttachmentKind::Expense,
+        crate::ui::attach_write(
+            &self.attach_hooks(),
+            e.id,
             source,
-            &ctx,
-            e.voucher.as_ref().map(std::path::Path::new),
-        ) {
-            Ok(new_path) => {
-                let text = new_path.display().to_string();
-                if write_db("更新凭证路径失败", |c| {
-                    expense::update_expense_voucher(c, e.id, Some(text))
-                })
-                .is_ok()
-                {
-                    self.reload_sub();
-                }
-            }
-            Err(err) => self.info(format!("更新凭证失败：{err}")),
-        }
+            e.voucher.as_deref().map(std::path::Path::new),
+        );
     }
 
-    fn voucher_action(self, e: ExpenseVm, action: &str) {
-        // 批次 I（用户报：替换后点查看仍报错，返回重进才好）：菜单动作带着建菜单时的行快照
-        // 执行，同一行刚被替换/删除过快照即过期 ⇒ 先回库重拉该行，再按最新值分派。
-        self.reload_sub();
-        let Some(e) = self.sub_rows.get_untracked().into_iter().find(|r| r.id == e.id) else {
-            self.info("该支出记录已不存在");
-            return;
+        /// 凭证动作（批次 J·P2）：骨架归 `ui::attach_dispatch`，本页只装配钩子。
+    fn voucher_action(self, e: ExpenseVm, action: &str) {        let act = match action {
+            "view" => crate::ui::AttachAct::View,
+            "open_path" => crate::ui::AttachAct::Reveal,
+            "download" => crate::ui::AttachAct::Download,
+            "upload" | "replace" => crate::ui::AttachAct::Replace,
+            _ => crate::ui::AttachAct::Delete,
         };
-        let path = e.voucher.clone();
-        let missing = e.missing;
-        match action {
-            "view" | "download" | "open_path" => {
-                if missing {
-                    self.info(
-                        "该凭证附件文件已被删除（可能为程序外操作）。\n可通过「替换」重新上传附件，或「删除」清理此凭证记录。",
-                    );
-                    return;
-                }
-                let Some(p) = path else {
-                    self.info("附件不存在");
-                    return;
-                };
-                match action {
-                    "view" => {
-                        let ctl = self;
-                        spawn(async move {
-                            if let Err(err) = open_path(&p).await {
-                                ctl.info(format!("无法打开附件：{err}"));
-                            }
-                        });
-                    }
-                    "open_path" => {
-                        let ctl = self;
-                        spawn(async move {
-                            if reveal_path(&p).await.is_err() {
-                                // 旧兜底：打开所在目录
-                                let dir = std::path::Path::new(&p)
-                                    .parent()
-                                    .map(|d| d.to_path_buf())
-                                    .unwrap_or_else(|| std::path::PathBuf::from(&p));
-                                if let Err(err) = open_path(dir).await {
-                                    ctl.info(format!("无法打开附件路径：{err}"));
-                                }
-                            }
-                        });
-                    }
-                    _ => {
-                        let ctl = self;
-                        let name = file_name_of(&p);
-                        spawn(async move {
-                            let answer = pick_save_path(
-                                SaveDialog::new()
-                                    .title("另存附件")
-                                    .file_name(&name)
-                                    .filter(FileFilter::new("所有文件", ["*"])),
-                            )
-                            .await;
-                            let Ok(Some(dest)) = answer else { return };
-                            match copy_file(std::path::Path::new(&p), &dest) {
-                                Ok(()) => ctl.info(format!("附件已保存到：\n{}", dest.display())),
-                                Err(err) => ctl.info(format!("保存附件失败：{err}")),
-                            }
-                        });
-                    }
-                }
-            }
-            "upload" | "replace" => {
-                let ctl = self;
-                spawn(async move {
-                    let answer = pick_paths(OpenDialog::files().title("选择凭证文件")).await;
-                    let Ok(Some(paths)) = answer else { return };
-                    let Some(source) = paths.first() else { return };
-                    ctl.voucher_attach(e, source.as_path());
-                });
-            }
-            _ => {
-                // delete：先确认，再删文件 + 数据库置空
-                let ctl = self;
-                let Some(p) = path else {
-                    self.info("没有可删除的附件");
-                    return;
-                };
-                spawn(async move {
-                    let answer = alert_dialog()
-                        .title("确认删除")
-                        .description("确定要删除此凭证附件吗？此操作不可恢复！")
-                        .cancel("cancel", "取消")
-                        .destructive("delete", "确认删除")
-                        .show()
-                        .await;
-                    if answer.ok().and_then(|r| r.action).as_deref() != Some("delete") {
-                        return;
-                    }
-                    if let Err(err) =
-                        research_toolset_core::attachments::delete_attachment(std::path::Path::new(&p))
-                    {
-                        ctl.info(format!("删除凭证失败：{err}"));
-                        return;
-                    }
-                    if write_db("更新凭证路径失败", |c| {
-                        expense::update_expense_voucher(c, e.id, None)
-                    })
-                    .is_ok()
-                    {
-                        ctl.reload_sub();
-                    }
-                });
-            }
+        crate::ui::attach_dispatch(e.id, act, &self.attach_hooks());
+    }
+
+    /// 附件钩子（批次 J·P2）。
+    fn attach_hooks(self) -> crate::ui::AttachHooks {
+        use std::rc::Rc;
+        let ctl = self;
+        crate::ui::AttachHooks {
+            refetch: Rc::new(move |id| {
+                ctl.reload_sub();
+                ctl.sub_rows
+                    .get_untracked()
+                    .into_iter()
+                    .find(|r| r.id == id)
+                    .map(|r| (r.voucher.clone(), r.missing))
+            }),
+            save_ctx: Rc::new(move |id| {
+                let row = ctl.sub_rows.get_untracked().into_iter().find(|r| r.id == id)?;
+                Some((AttachmentKind::Expense, ctl.voucher_context(id, &row)))
+            }),
+            write_path: Rc::new(move |id, p| {
+                write_db("更新凭证路径失败", |c| expense::update_expense_voucher(c, id, p))
+                    .map(|_| ())
+                    .map_err(research_toolset_core::DbError::Other)
+            }),
+            after_write: Rc::new(move || ctl.reload_sub()),
+            notify: Rc::new(move |m| ctl.info(m)),
+            noun: "凭证",
+            picker_title: "选择凭证文件",
+            confirm: None,
         }
     }
 

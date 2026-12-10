@@ -99,11 +99,6 @@ fn file_name_of(path: &str) -> String {
 fn xlsx_filter() -> FileFilter {
     FileFilter::new("Excel", ["xlsx"])
 }
-
-fn all_files_filter() -> FileFilter {
-    FileFilter::new("所有文件", ["*"])
-}
-
 /// 旧 `copy_attachment_file`：先建父目录，失败文案逐字照抄。
 fn copy_file(source: &Path, dest: &Path) -> Result<(), String> {
     if let Some(parent) = dest.parent() {
@@ -1023,121 +1018,64 @@ impl Ctl {
 
     // ── 行内附件（旧 `handleAttachmentAction` 逐动作） ──
 
-    fn attachment_action(self, o: OutcomeVm, action: &'static str) {
-        self.menu_for.set(-1);
-        // 批次 I：动作前回库重拉该行，杜绝旧快照（同经费页）。
-        self.reload();
-        let Some(o) = self.rows.get_untracked().into_iter().find(|r| r.id == o.id) else {
-            self.info("该成果记录已不存在");
-            return;
+        /// 成果附件动作（批次 J·P2）：骨架在 `ui::attach_dispatch`。
+    fn attachment_action(self, o: OutcomeVm, action: &'static str) {        let act = match action {
+            "view" => crate::ui::AttachAct::View,
+            "open_path" => crate::ui::AttachAct::Reveal,
+            "download" => crate::ui::AttachAct::Download,
+            "upload" | "replace" => crate::ui::AttachAct::Replace,
+            _ => crate::ui::AttachAct::Delete,
         };
-        let path = o.attachment.clone();
-        // 只读动作前置检查：文件已被程序外删除 → 明确提示（view/download/open_path）
-        if matches!(action, "view" | "download" | "open_path") && path.is_some() && o.missing {
-            self.info(crate::ui::missing_hint("成果"));
-            return;
-        }
-        match action {
-            "view" => {
-                let Some(p) = path else {
-                    self.info("附件不存在");
-                    return;
-                };
-                spawn(async move {
-                    if let Err(err) = open_path(&p).await {
-                        self.info(format!("无法打开附件：{err}"));
-                    }
-                });
-            }
-            "open_path" => {
-                let Some(p) = path else {
-                    self.info("附件不存在");
-                    return;
-                };
-                spawn(async move {
-                    if reveal_path(&p).await.is_err() {
-                        // 旧兜底：打开所在目录
-                        let dir = Path::new(&p)
-                            .parent()
-                            .map(Path::to_path_buf)
-                            .unwrap_or_else(|| PathBuf::from(&p));
-                        if let Err(err) = open_path(dir).await {
-                            self.info(format!("无法打开附件路径：{err}"));
-                        }
-                    }
-                });
-            }
-            "download" => {
-                let Some(p) = path else {
-                    self.info("附件不存在");
-                    return;
-                };
-                let name = file_name_of(&p);
-                spawn(async move {
-                    let answer = pick_save_path(
-                        SaveDialog::new()
-                            .title("另存附件")
-                            .file_name(name)
-                            .filter(all_files_filter()),
-                    )
-                    .await;
-                    let Ok(Some(dest)) = answer else { return };
-                    match copy_file(Path::new(&p), &dest) {
-                        Ok(()) => self.info(format!("附件已保存到：\n{}", dest.display())),
-                        Err(err) => self.info(format!("保存附件失败：{err}")),
-                    }
-                });
-            }
-            "upload" | "replace" => {
-                spawn(async move {
-                    let answer = pick_paths(OpenDialog::files().title("选择成果文件")).await;
-                    let Ok(Some(files)) = answer else { return };
-                    let Some(source) = files.first() else { return };
-                    // 旧：owner = projects.find(p.id === outcome.project_id) ?? selectedProject
-                    let owner = self
-                        .project_by_id(o.project_id)
-                        .or_else(|| self.cur_project.get_untracked());
-                    let context = AttachmentContext {
+        crate::ui::attach_dispatch(o.id, act, &self.attach_hooks());
+    }
+
+    fn attach_hooks(self) -> crate::ui::AttachHooks {
+        use std::rc::Rc;
+        let ctl = self;
+        crate::ui::AttachHooks {
+            refetch: Rc::new(move |id| {
+                ctl.reload();
+                ctl.rows
+                    .get_untracked()
+                    .into_iter()
+                    .find(|r| r.id == id)
+                    .map(|r| (r.attachment.clone(), r.missing))
+            }),
+            save_ctx: Rc::new(move |id| {
+                let o = ctl.rows.get_untracked().into_iter().find(|r| r.id == id)?;
+                let owner = ctl
+                    .project_by_id(o.project_id)
+                    .or_else(|| ctl.cur_project.get_untracked());
+                Some((
+                    AttachmentKind::Default,
+                    AttachmentContext {
                         financial_code: owner.and_then(|p| p.code),
                         category: Some(o.r#type.clone()),
                         amount: None,
                         date: None,
                         base_folder: Some("outcomes".into()),
-                    };
-                    let old = o.attachment.as_deref().map(Path::new);
-                    match research_toolset_core::attachments::save_attachment(
-                        state::db().root_dir(),
-                        AttachmentKind::Default,
-                        source,
-                        &context,
-                        old,
-                    ) {
-                        Ok(new_path) => {
-                            let text = new_path.display().to_string();
-                            if write_db("更新附件路径失败", |c| {
-                                outcome::update_outcome_attachment_path(c, o.id, Some(text))
-                            })
-                            .is_ok()
-                            {
-                                self.reload();
-                            }
-                        }
-                        Err(err) => self.info(format!("更新成果附件失败：{err}")),
-                    }
-                });
-            }
-            _ => {
-                // delete：无路径 → 「没有可删除的附件」；否则开「确认删除附件」自绘框
-                if path.is_none() {
-                    self.info("没有可删除的附件");
-                    return;
+                    },
+                ))
+            }),
+            write_path: Rc::new(move |id, p| {
+                write_db("更新附件路径失败", |c| outcome::update_outcome_attachment_path(c, id, p))
+                    .map(|_| ())
+                    .map_err(research_toolset_core::DbError::Other)
+            }),
+            after_write: Rc::new(move || ctl.reload()),
+            notify: Rc::new(move |m| ctl.info(m)),
+            noun: "成果",
+            picker_title: "选择成果文件",
+            confirm: Some(Rc::new(move |id| {
+                if let Some(o) = ctl.rows.get_untracked().into_iter().find(|r| r.id == id) {
+                    ctl.dlg.set(Some(Dlg::DeleteAtt(Box::new(o))));
                 }
-                self.dlg.set(Some(Dlg::DeleteAtt(Box::new(o))));
-            }
+            })),
         }
     }
 
     /// 旧 `executeAttachmentDelete`：删文件 → 路径置空 → refresh。
+        /// 旧 `executeAttachmentDelete`（批次 J·P2）：modal 确认后走统一提交口。
     fn confirm_attachment_delete(self) {
         let Some(o) = (match self.dlg.get_untracked() {
             Some(Dlg::DeleteAtt(o)) => Some(*o),
@@ -1149,20 +1087,7 @@ impl Ctl {
         let Some(p) = o.attachment.clone() else {
             return;
         };
-        spawn(async move {
-            if let Err(err) = research_toolset_core::attachments::delete_attachment(Path::new(&p))
-            {
-                self.info(format!("删除附件失败：{err}"));
-                return;
-            }
-            if write_db("更新附件路径失败", |c| {
-                outcome::update_outcome_attachment_path(c, o.id, None)
-            })
-            .is_ok()
-            {
-                self.reload();
-            }
-        });
+        crate::ui::attach_delete_commit(&self.attach_hooks(), o.id, p);
     }
 }
 

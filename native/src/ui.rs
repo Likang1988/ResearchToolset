@@ -6,8 +6,8 @@ use std::rc::Rc;
 
 use chrono::NaiveDate;
 use nsh_base::{
-    button, date_picker, dialog, theme, tooltip, DatePickerValue, DateTime, PickedDate,
-    TooltipElement,
+    alert_dialog, button, date_picker, dialog, theme, tooltip, DatePickerValue, DateTime,
+    PickedDate, TooltipElement,
 };
 use nsh_core::prelude::*;
 use nsh_core::LineHeight;
@@ -2124,4 +2124,203 @@ pub fn attach_glyph(has: bool, missing: bool) -> Text {
                 theme().muted_foreground
             }
         })
+}
+
+// ─────────────────────────── 批次 J · P2：附件动作分发器（四页分发的骨架一次归并） ───────────────────────────
+
+/// 附件动作（页内字符串入口映射到本枚举）。
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum AttachAct {
+    View,
+    Reveal,
+    Download,
+    Replace,
+    Delete,
+}
+
+/// 页侧钩子表：落盘上下文、写库函数、刷新/通知通道、文案名词全部页内注入；
+/// 骨架（快照重拉 → 缺失拦截 → 查看/揭示/另存/替换上传 → 确认删除）在本模块唯一实现。
+#[derive(Clone)]
+pub struct AttachHooks {
+    /// 动作前重拉快照：返回（路径, 缺失）；`None` = 记录已不存在。
+    pub refetch: Rc<dyn Fn(i64) -> Option<(Option<String>, bool)>>,
+    /// 落盘上下文构造（替换/上传时调用）；`None` = 归属信息缺失，静默中止。
+    pub save_ctx:
+        Rc<dyn Fn(i64) -> Option<(research_toolset_core::attachments::AttachmentKind, research_toolset_core::attachments::AttachmentContext)>>,
+    /// 路径回写（Some=上传/替换，None=删除后清空）。
+    pub write_path: Rc<dyn Fn(i64, Option<String>) -> Result<(), research_toolset_core::DbError>>,
+    /// 写成功后通知页面刷新（各页 reload / state::refresh）。
+    pub after_write: Rc<dyn Fn()>,
+    /// 提示通道（页内 alert 弹窗 / 顶栏红条）。
+    pub notify: Rc<dyn Fn(String)>,
+    /// 文案名词：凭证 / 成果 / 活动 / 文档。
+    pub noun: &'static str,
+    /// 上传/替换文件选择器标题。
+    pub picker_title: &'static str,
+    /// 删除确认：`None` = 原生 alert（经费/文档页）；`Some` = 页内自绘 modal 开启动作（成果/活动页，
+    /// modal 确认后调 `attach_delete_commit`）。
+    pub confirm: Option<Rc<dyn Fn(i64)>>,
+}
+
+/// 取路径的文件名（另存为默认名）。
+pub fn file_name_of(p: &str) -> String {
+    std::path::Path::new(p)
+        .file_name()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "attachment".into())
+}
+
+/// 复制并建父目录（旧 activity 版超集语义；documents 旧版不建目录的差异被抹平=修复）。
+pub fn copy_with_parent_dir(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()> {
+    if let Some(par) = dst.parent() {
+        std::fs::create_dir_all(par).ok();
+    }
+    std::fs::copy(src, dst).map(|_| ())
+}
+
+/// 统一入口：先按 id 重拉快照（批次 I 的即时性修复内建），再分发。
+pub fn attach_dispatch(id: i64, act: AttachAct, hooks: &AttachHooks) {
+    let Some((path, missing)) = (hooks.refetch)(id) else {
+        (hooks.notify)(format!("该{}记录已不存在", hooks.noun));
+        return;
+    };
+    match act {
+        AttachAct::View => {
+            if missing {
+                return (hooks.notify)(missing_hint(hooks.noun));
+            }
+            let Some(p) = path else {
+                (hooks.notify)("没有附件".into());
+                return;
+            };
+            let notify = hooks.notify.clone();
+            spawn(async move {
+                if let Err(e) = open_path(std::path::Path::new(&p)).await {
+                    notify(format!("无法打开附件：{e}"));
+                }
+            });
+        }
+        AttachAct::Reveal => {
+            if missing {
+                return (hooks.notify)(missing_hint(hooks.noun));
+            }
+            let Some(p) = path else {
+                (hooks.notify)("没有附件".into());
+                return;
+            };
+            let notify = hooks.notify.clone();
+            spawn(async move {
+                if reveal_path(std::path::Path::new(&p)).await.is_ok() {
+                    return;
+                }
+                let dir = std::path::Path::new(&p)
+                    .parent()
+                    .map(std::path::Path::to_path_buf)
+                    .unwrap_or_else(|| std::path::PathBuf::from(&p));
+                if let Err(e) = open_path(&dir).await {
+                    notify(format!("无法打开附件路径：{e}"));
+                }
+            });
+        }
+        AttachAct::Download => {
+            if missing {
+                return (hooks.notify)(missing_hint(hooks.noun));
+            }
+            let Some(p) = path else {
+                (hooks.notify)("没有附件".into());
+                return;
+            };
+            let notify = hooks.notify.clone();
+            spawn(async move {
+                let answer = pick_save_path(
+                    nsh_core::file_dialog::SaveDialog::new()
+                        .file_name(file_name_of(&p))
+                        .filter(nsh_core::file_dialog::FileFilter::new("所有文件", ["*"])),
+                )
+                .await;
+                let Ok(Some(dest)) = answer else { return };
+                match copy_with_parent_dir(std::path::Path::new(&p), &dest) {
+                    Ok(()) => notify(format!("附件已保存到：\n{}", dest.display())),
+                    Err(e) => notify(format!("保存附件失败：{e}")),
+                }
+            });
+        }
+        AttachAct::Replace => {
+            attach_pick_and_write(hooks.clone(), id, path);
+        }
+        AttachAct::Delete => {
+            let Some(p) = path else {
+                (hooks.notify)("没有可删除的附件".into());
+                return;
+            };
+            match &hooks.confirm {
+                Some(open) => open(id),
+                None => {
+                    let h = hooks.clone();
+                    spawn(async move {
+                        let answer = alert_dialog()
+                            .title("确认删除")
+                            .description(format!("确定要删除此{}附件吗？此操作不可恢复！", h.noun))
+                            .cancel("cancel", "取消")
+                            .destructive("delete", "确认删除")
+                            .show()
+                            .await;
+                        if answer.ok().and_then(|r| r.action).as_deref() != Some("delete") {
+                            return;
+                        }
+                        attach_delete_commit(&h, id, p);
+                    });
+                }
+            }
+        }
+    }
+}
+
+/// 选择文件 → 落盘 → 回写（菜单「上传/替换」入口；拖放直投走 `attach_write`）。
+pub fn attach_pick_and_write(hooks: AttachHooks, id: i64, old: Option<String>) {
+    spawn(async move {
+        let answer =
+            pick_paths(nsh_core::file_dialog::OpenDialog::files().title(hooks.picker_title))
+                .await;
+        let Ok(Some(files)) = answer else { return };
+        let Some(src) = files.into_iter().next() else { return };
+        attach_write(&hooks, id, &src, old.as_deref().map(std::path::Path::new));
+    });
+}
+
+/// 落盘 + 回写 + 刷新（无选择器版本：拖放直投、导出前替换等共用）。
+pub fn attach_write(hooks: &AttachHooks, id: i64, source: &std::path::Path, old: Option<&std::path::Path>) {
+    let Some((kind, ctx)) = (hooks.save_ctx)(id) else {
+        (hooks.notify)(format!("无法解析{}的落盘上下文", hooks.noun));
+        return;
+    };
+    let root = crate::state::db().root_dir().to_path_buf();
+    match research_toolset_core::attachments::save_attachment(&root, kind, source, &ctx, old) {
+        Ok(p) => {
+            let text = p.display().to_string();
+            match (hooks.write_path)(id, Some(text)) {
+                Ok(()) => (hooks.after_write)(),
+                Err(e) => (hooks.notify)(format!("更新{}路径失败：{e}", hooks.noun)),
+            }
+        }
+        Err(e) => (hooks.notify)(format!("更新{}附件失败：{e}", hooks.noun)),
+    }
+}
+
+/// 删文件 + 清路径 + 刷新（原生确认支与页内 modal 确认共用）。
+pub fn attach_delete_commit(hooks: &AttachHooks, id: i64, path: String) {
+    let notify = hooks.notify.clone();
+    let write = hooks.write_path.clone();
+    let after = hooks.after_write.clone();
+    let noun = hooks.noun;
+    spawn(async move {
+        if let Err(e) = research_toolset_core::attachments::delete_attachment(std::path::Path::new(&path)) {
+            notify(format!("删除{noun}附件失败：{e}"));
+            return;
+        }
+        match write(id, None) {
+            Ok(()) => after(),
+            Err(e) => notify(format!("更新{}路径失败：{e}", noun)),
+        }
+    });
 }
