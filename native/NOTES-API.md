@@ -475,16 +475,19 @@ target 目录有并发锁（别的 agent 同时在跑时输出 `Blocking waiting
 - Win32 实现 `nsh-platform-windows::file_drop`：`window_opened` + `events_changed` 两处决定注册（`RegisterDragDrop`），也就是**监听的有无直接决定窗口是不是 OLE 落点**，弹窗关掉监听消失即注销；命中用 `WindowFromPoint` 找落点视图，再按 `CF_HDROP` 取路径；`runtime/fs.rs::grant_user_files` 说明拖进来的文件**按其原路径**可读（沙箱只管 `fs` 能力，本壳 app 模式自己 `std::fs` 直读）。
 - uris 形状：`file_drop.rs:265` 用 `url::Url::from_file_path(path)` 造 → Windows 正品是 `file:///D:/…`，非 ASCII 走百分号编码。`nsh-core` 只在 `image.rs` 里有个私有 `percent_decode`，**没有公开的 URI→路径工具** → 自写 `ui::file_uri_to_path`（含 `file://localhost/`、UNC、少一个斜杠的来源）+ `ui::first_dropped_file`（白名单 + `is_file()`）。Rust 源里不写反斜杠字面量：`const BS: char = '\u{5c}'`、`const BS_S: &str = "\u{5c}"`（`str::replace` 的替换目标要 `&str`，不收 `char`，实测 E0308）。
 
-### 落点选择与状态
+### 落点挂哪一层（本轮真踩的坑，用户实测🚫才发现）
 
-监听最终挂**页根**（`fund()` 那个 `view()`，`.when(matches!(ctl.dlg.get(), Some(Dlg::Import(_))), …)`）而不是弹窗体：① 页根覆盖整窗，标题栏/页脚/遮罩上松手都吃得到；② 模态层是否参与拖放命中测试无法自动化证实，挂页根最不怕裁切；③ `.when` 用的是构建期 bool（读 `dlg` 信号 → 弹窗开关会让页根重渲染，代价=浅重建，子树都是 `dynamic`）。视觉反馈仍在弹窗里：`BatchImport` 加 `dragging` / `drag_error`，`Ctl::import_dragging()` 给皮层读。
+- 第一版挂**弹窗体**（`import_dialog` 的 body）；本轮收口时改挂**页根**，理由是「整窗都是落点 + 不怕模态层裁切」——**错了**。用户实机从资源管理器拖文件，光标显示⛔，拖不进。
+- 真因（源码级）：`nsh-platform-windows::input::file_drop_target(surface,x,y)` = `pick()` 取最内层视图，然后**往上**找带 `EventKind::FileDrop` 的视图，但 `if view.kind() == ViewKind::Modal … { return None }` —— 命中测试**以 Modal 为界**。原生弹窗（`dialog()`）打开时指针下的最内层视图在 Modal 子树里，往上第一步就撞 Modal ⇒ 弹窗外的监听（页根、窗口）永不被选中 ⇒ `update()` 回 `DROPEFFECT_NONE`（`file_drop.rs:199-205`）⇒ OLE 画🚫。
+- 定案：挂**弹窗卡片**（新 `ui::dialog_shell_files` + `FileDropHooks{on_files,on_enter,on_leave}`，在 `dialog_shell_impl` 里给 card 串 `on_file_drag_enter/leave/drop`）⇒ 标题栏、体、页脚都能松手；遮罩上仍是🚫（语义也对：那里不是落点）。`dialog_shell` / `dialog_shell_fixed` 只是转调时多传一个 `None`，其余 20 处调用点零改动。
+- `FileDropHooks` 三条各持一个 `Arc<dyn Fn…>`（同一个 `Ctl` 派生），enter/leave 与平台 `set_target` 的进出事件一一对应（换目标必发旧 leave + 新 enter）；`BatchImport` 加 `dragging` / `drag_error`，皮层用 `Ctl::import_dragging()` 读。
 
 ### 端到端验到与没验到的
 
 - 绿：`cargo test --lib` 3 条（`file_uri_decodes_drive_and_percent` / `file_uri_rejects_other_scheme_and_keeps_unc` / `first_dropped_file_filters_by_extension_and_existence`，本壳 crate 的首批测试）。
 - 绿：自动解析实拍。临时探针把「选择」按钮当拖放口（`RT_ADOPT=<路径>` → `import_dropped(vec![uri])`），走完整链 `import_dropped → first_dropped_file → file_uri_to_path → import_adopt → import_parse_path → 预览`：截图见路径回填（中文+空格文件名、反斜杠显示）、「共解析 3 条支出…」、预览表三行、`确认导入` 转蓝；换一张类别非法的表则见红字校验失败 + 按钮回「解析预览」。
 - 红（没验到，需人工）：**系统文件选择器不弹**。点「选择」后 1.2 s 内 `EnumWindows` 全系统找不到 `#32770`，`RUST_LOG=warn`（`-ErrLog` 用 cmd 把 stderr 收进文件）也只有出厂那条 `Tokens … is not supported` warn，既没有 `the file dialog failed` 也没有 UI 报错 ⇒ 判定 `pick_paths` 的请求没得到回答（`Answer` 挂住）而不是被平台拒绝。已把「选择器出错」从旧版的静默改成行内提示，人工一点就能看见真错。**同一份 `import_adopt` 代码在自动解析链路里已实测通**，所以只要选择器能弹出路径，「选定即自动解析」就是绿的。
-- 红（没验到）：**真拖放**。`rt-run.ps1` 加了 `-OleDrop`（STA 线程 + 隐形 2×2 源窗 `WS_EX_TRANSPARENT|WS_EX_TOOLWINDOW` + `DoDragDrop(FileDrop,[path],Copy)`），四次尝试都停在 `DoDragDrop` 里出不来（`joined=False`）：合成 `LEFTDOWN`/`SendInput(MOUSEEVENTF_MOVE)` 步进 14 次后注入 `LEFTUP`，OLE 拖放循环不认这次抬起。要验请直接用资源管理器拖一张 xlsx 进窗口（弹窗开着即可）。
+- 红→已修：**真拖放**。合成 OLE 拖拽（`rt-run.ps1 -OleDrop`：STA 线程 + 隐形 2×2 源窗 `WS_EX_TRANSPARENT|WS_EX_TOOLWINDOW` + `DoDragDrop(FileDrop,[path],Copy)`）四次都停在 `DoDragDrop` 里出不来（`joined=False`，注入的 LEFTUP 不被拖放循环认账），本会话造不出真拖拽。**用户实机验的是第一版挂页根的实现：⛔ 拖不进** → 顺线查到上面的 Modal 为界（见「落点挂哪一层」），改挂卡片后待用户再拖一次确认。
 
 ### 验证工具改动（`.dsh-tmp\rt-run.ps1`）
 

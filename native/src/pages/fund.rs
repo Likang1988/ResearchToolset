@@ -2019,26 +2019,8 @@ pub fn Page() -> impl IntoElement {
         .child(dialog_layer(ctl))
         .child(voucher_menu_layer(ctl))
         .child(export_menu_layer(ctl))
-        // 批次 E：拖文件进窗口即导入。监听挂**页根**（= 整个窗口都是落点，弹窗的头尾和
-        // 遮罩上也能松手），且只在导入弹窗打开期间挂上 → OLE 拖放目标随弹窗注册/注销。
-        // 旧版（`BatchImportDialog.tsx`）没有拖放，属本轮按用户要求加的增强。
-        .when(
-            matches!(ctl.dlg.get(), Some(Dlg::Import(_))),
-            move |v| {
-                v.on_file_drag_enter({
-                    let ctl = ctl;
-                    move |_: &FileDragEvent| ctl.update_import(|x| x.dragging = true)
-                })
-                .on_file_drag_leave({
-                    let ctl = ctl;
-                    move || ctl.update_import(|x| x.dragging = false)
-                })
-                .on_file_drop({
-                    let ctl = ctl;
-                    move |e: &FileDropEvent| ctl.import_dropped(e.uris.clone())
-                })
-            },
-        )
+        // 批次 E：文件拖放的监听**不挂这里**——NSH 的拖放命中以 Modal 为界，弹窗开着时
+        // 挂页根的监听选不到（实测🚫）。见 `modal_files` / `ui::dialog_shell_files`。
         .into_element()
 }
 
@@ -4832,7 +4814,7 @@ fn import_dialog(ctl: Ctl) -> AnyElement {
                 if ctl.import_dragging() {
                     "松开鼠标即可载入该文件并自动解析预览"
                 } else {
-                    "也可直接把 .xlsx / .xls / .csv 文件拖进这个窗口，选定后自动解析预览"
+                    "也可直接把 .xlsx / .xls / .csv 文件拖到这个弹窗上，选定后自动解析预览"
                 }
             })
             .text_size(px(12.0))
@@ -4962,13 +4944,37 @@ fn import_dialog(ctl: Ctl) -> AnyElement {
         )
         .into_element(),
     );
-    modal(
+    modal_files(
         "批量导入支出信息",
         760.0,
         move || ctl.dlg.set(None),
         body,
         footer_btns(footer),
+        ctl,
     )
+}
+
+/// 批次 E：导入弹窗专用外壳 = `ui::dialog_shell_files`（**卡片**接文件拖放）。
+///
+/// 为什么必须挂在弹窗子树里：NSH 的拖放命中从最内层视图往上找 `onFileDrop` 监听，
+/// 撞见 `ViewKind::Modal` 就返回 None（`nsh-platform-windows::input::file_drop_target`）
+/// ⇒ 原生弹窗开着时，监听挂页根/窗口永远不会被选中，OLE 回 `DROPEFFECT_NONE`，
+/// 光标就是你看到的那个🚫（本轮先挂页根，实测拖不进，才改到这里）。
+fn modal_files(
+    title: &'static str,
+    width: f32,
+    on_close: impl Fn() + Clone + 'static,
+    body: impl IntoElement,
+    footer: Vec<AnyElement>,
+    ctl: Ctl,
+) -> AnyElement {
+    use std::sync::Arc;
+    let hooks = crate::ui::FileDropHooks {
+        on_files: Arc::new(move |uris| ctl.import_dropped(uris)),
+        on_enter: Arc::new(move || ctl.update_import(|x| x.dragging = true)),
+        on_leave: Arc::new(move || ctl.update_import(|x| x.dragging = false)),
+    };
+    crate::ui::dialog_shell_files(title, width, on_close, body, footer, hooks)
 }
 
 impl Ctl {

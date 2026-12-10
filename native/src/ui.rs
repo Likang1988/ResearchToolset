@@ -637,7 +637,37 @@ pub fn dialog_shell(
     body: impl IntoElement,
     footer: Vec<AnyElement>,
 ) -> AnyElement {
-    dialog_shell_impl(title, width, on_close, body, footer, false)
+    dialog_shell_impl(title, width, on_close, body, footer, false, None)
+}
+
+/// [`dialog_shell`] 的「整卡可接文件拖放」变体（批次 E）。
+///
+/// NSH 的文件拖放命中**以 Modal 为界**（`nsh-platform-windows::input::file_drop_target`
+/// 从最内层视图往上找 `onFileDrop` 监听，撞见 `ViewKind::Modal` 即返回 None），所以原生
+/// 弹窗打开期间，监听挂在弹窗外（页根、窗口）永远不会被选中，OLE 只能回
+/// `DROPEFFECT_NONE` = 拖动时那个🚫光标。要整个弹窗当落点，就得把监听挂到卡片本身：
+/// 标题栏、体、页脚任意位置松手都算，弹窗以外（遮罩）照旧🚫。
+pub fn dialog_shell_files(
+    title: impl IntoReactive<SharedString> + Clone + 'static,
+    width: f32,
+    on_close: impl Fn() + Clone + 'static,
+    body: impl IntoElement,
+    footer: Vec<AnyElement>,
+    drop: FileDropHooks,
+) -> AnyElement {
+    dialog_shell_impl(title, width, on_close, body, footer, false, Some(drop))
+}
+
+/// [`dialog_shell_files`] 的三个回调。三条都在**卡片**这一个视图上，enter/leave 与
+/// `set_target` 的进出判定一一对应（离开旧目标必发 leave、进新目标必发 enter）。
+#[derive(Clone)]
+pub struct FileDropHooks {
+    /// 松手：`file:` uri 列表（原样未解码，用 [`first_dropped_file`] 挑路径）。
+    pub on_files: std::sync::Arc<dyn Fn(Vec<String>)>,
+    /// 有文件被拖到弹窗上方。
+    pub on_enter: std::sync::Arc<dyn Fn()>,
+    /// 拖离弹窗或已松手。
+    pub on_leave: std::sync::Arc<dyn Fn()>,
 }
 
 /// [`dialog_shell`] 的「体不滚」变体（旧 `.dialog-body-fixed-table`：提示条常驻、滚动交表体）。
@@ -648,7 +678,7 @@ pub fn dialog_shell_fixed(
     body: impl IntoElement,
     footer: Vec<AnyElement>,
 ) -> AnyElement {
-    dialog_shell_impl(title, width, on_close, body, footer, true)
+    dialog_shell_impl(title, width, on_close, body, footer, true, None)
 }
 
 fn dialog_shell_impl(
@@ -658,6 +688,7 @@ fn dialog_shell_impl(
     body: impl IntoElement,
     footer: Vec<AnyElement>,
     fixed_table: bool,
+    drop: Option<FileDropHooks>,
 ) -> AnyElement {
     let close_cancel = on_close.clone();
     let close_backdrop = on_close.clone();
@@ -728,6 +759,17 @@ fn dialog_shell_impl(
                 .border_color(move || theme().border)
                 .child(footer),
         )
+    };
+    // 落点 = 卡片本身（理由见 [`dialog_shell_files`]）。
+    let card = match drop {
+        Some(h) => {
+            let h_enter = h.clone();
+            let h_leave = h.clone();
+            card.on_file_drag_enter(move |_: &FileDragEvent| (h_enter.on_enter)())
+                .on_file_drag_leave(move || (h_leave.on_leave)())
+                .on_file_drop(move |e: &FileDropEvent| (h.on_files)(e.uris.clone()))
+        }
+        None => card,
     };
     dialog()
         .animation(ModalAnimation::Fade)
