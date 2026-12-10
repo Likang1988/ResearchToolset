@@ -165,13 +165,9 @@ fn check_box(on: bool, on_press: impl Fn() + 'static) -> impl IntoElement {
 }
 
 /// 勾选切换。
+// 批次 J·P3：勾选转调 `ui::sel_toggle`。
 fn toggle_id(sel: Signal<Vec<i64>>, id: i64) {
-    sel.update(|v| match v.iter().position(|x| *x == id) {
-        Some(i) => {
-            v.remove(i);
-        }
-        None => v.push(id),
-    });
+    crate::ui::sel_toggle(sel, id);
 }
 
 /// 文本数据格（批次 D：皮 = `ui::cell`（旧 `tbody td` 12px / pad 4·8 / 下分隔线 / min_h 32），
@@ -958,7 +954,7 @@ fn table_body(ctx: Ctx) -> AnyElement {
                             check_box(all_on, {
                                 let s = ctx.selected;
                                 let ids = all_ids.clone();
-                                move || s.set(if all_on { Vec::new() } else { ids.clone() })
+                                move || crate::ui::sel_toggle_all(s, &ids)
                             })
                             .into_element(),
                             crate::ui::Head::default(),

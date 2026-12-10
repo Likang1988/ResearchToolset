@@ -2324,3 +2324,36 @@ pub fn attach_delete_commit(hooks: &AttachHooks, id: i64, path: String) {
         }
     });
 }
+
+// ─────────────────────────── 批次 J · P3：选择态三件套（四页 picked 信号同构操作归一） ───────────────────────────
+
+/// 勾选框加减一条（多选）。
+pub fn sel_toggle(picked: Signal<Vec<i64>>, id: i64) {
+    picked.update(|v| match v.iter().position(|x| *x == id) {
+        Some(i) => {
+            v.remove(i);
+        }
+        None => v.push(id),
+    });
+}
+
+/// 行点击 = 单选切换（只选它；再点同一行取消）。
+pub fn sel_only(picked: Signal<Vec<i64>>, id: i64) {
+    picked.update(|v| {
+        let only = v.len() == 1 && v[0] == id;
+        v.clear();
+        if !only {
+            v.push(id);
+        }
+    });
+}
+
+/// 表头全选：当前数 == 可见数 → 清空；否则全选。
+pub fn sel_toggle_all(picked: Signal<Vec<i64>>, ids: &[i64]) {
+    let cur = picked.get_untracked();
+    if !ids.is_empty() && cur.len() == ids.len() {
+        picked.set(Vec::new());
+    } else {
+        picked.set(ids.to_vec());
+    }
+}

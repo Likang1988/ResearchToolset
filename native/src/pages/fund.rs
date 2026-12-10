@@ -1574,34 +1574,18 @@ impl Ctl {
     }
 
     fn toggle_select(self, id: i64) {
-        self.picked.update(|v| match v.iter().position(|x| *x == id) {
-            Some(i) => {
-                v.remove(i);
-            }
-            None => v.push(id),
-        });
+        crate::ui::sel_toggle(self.picked, id);
     }
 
     /// 行空白处点击 = 单选切换（只选它；再点同一行取消）。多选走勾选框/全选。
     fn select_only(self, id: i64) {
-        self.picked.update(|v| {
-            let only = v.len() == 1 && v[0] == id;
-            v.clear();
-            if !only {
-                v.push(id);
-            }
-        });
+        crate::ui::sel_only(self.picked, id);
     }
 
     /// 旧 toggleSelectAll：全选 → 清空；否则全选当前筛选结果。
     fn toggle_select_all(self) {
-        let rows = self.filtered.get_untracked();
-        let picked = self.picked.get_untracked();
-        if picked.len() == rows.len() && !rows.is_empty() {
-            self.picked.set(Vec::new());
-        } else {
-            self.picked.set(rows.iter().map(|r| r.id).collect());
-        }
+        let ids: Vec<i64> = self.filtered.get_untracked().into_iter().map(|r| r.id).collect();
+        crate::ui::sel_toggle_all(self.picked, &ids);
     }
 
     fn open_add_expense(self) {
