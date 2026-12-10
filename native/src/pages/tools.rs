@@ -7,7 +7,7 @@
 //!   `SVG_ICONS.calculator|treelist`，这里用同一段 SVG path 数据交 `svg()` 绘制）+ 标题
 //!   （14px/600）+ 右端「打开」主按钮；点击「打开」切到对应子视图（子视图状态常驻本组件）。
 //! - 子视图外壳 `.expense-mgmt`：纵向间距 12、填满高度、不整页滚动；工具条 `.expense-toolbar`
-//!   （「← 返回」+ 16px/600 页名，页名右让位）。
+//!   （16px/600 页名；批次 I 去「← 返回」，返回统一走侧栏全局返回）。
 //! - 间接经费计算器：`.calc-form`「输入参数」+ `.form-grid` 两列 6 个输入（总经费/设备费/
 //!   外部协作费 + 三段费率 %，默认 20/15/13）→「计算最大间接经费」→ `.calc-result`
 //!   （错误：h3「错误」+ #c62828 文字；结果：h3「计算结果」+「最大间接经费：<strong>x.xx</strong> 万元」）。
@@ -34,6 +34,8 @@ use nsh_core::prelude::*;
 
 use research_toolset_core::services::indirect_cost;
 use research_toolset_core::services::tree_list::{self, TreeListNode};
+
+use crate::state;
 
 // ─────────────────────── 旧 fluent.css 令牌（:root 浅色值） ───────────────────────
 
@@ -63,7 +65,7 @@ const THEAD_TEXT: AdaptiveColor = AdaptiveColor::rgb(0x333333, 0xDDDDDD);
 const INPUT_HOVER: AdaptiveColor = AdaptiveColor::rgb(0xF5F5F5, 0x2E2E2E);
 const INPUT_FOCUS: AdaptiveColor = AdaptiveColor::rgb(0xF1F7FC, 0x1E3A50);
 /// 旧页报错文字色 #c62828
-const ERROR_TEXT: AdaptiveColor = AdaptiveColor::rgb(0xC62828, 0xF28D8D);
+const ERROR_TEXT: AdaptiveColor = AdaptiveColor::rgb(crate::ui::ERROR_FG, 0xF28D8D);
 /// `--font-size`
 const FS: f32 = 12.0;
 /// `--font-size-small`
@@ -93,11 +95,9 @@ enum Kind {
     Default,
     Primary,
     Danger,
-    /// `.back-btn`（--bg 底、圆角 8）
-    Back,
 }
 
-/// 按钮（转调全站唯一皮 `crate::ui::btn_str`，基准＝学术活动页；`Back` 归一到默认描边皮）。
+/// 按钮（转调全站唯一皮 `crate::ui::btn_str`，基准＝学术活动页）。
 fn btn(
     label: &'static str,
     kind: Kind,
@@ -107,14 +107,9 @@ fn btn(
     let k = match kind {
         Kind::Primary => crate::ui::Kind::Primary,
         Kind::Danger => crate::ui::Kind::Danger,
-        Kind::Default | Kind::Back => crate::ui::Kind::Normal,
+        Kind::Default => crate::ui::Kind::Normal,
     };
     crate::ui::btn_str(label, k, disabled, on)
-}
-
-/// `.expense-toolbar` 的「← 返回」。
-fn back_btn(on: impl Fn() + 'static) -> impl IntoElement {
-    btn("← 返回", Kind::Back, || false, on)
 }
 
 /// `.page-title`（16px/600，旧页工具条内 `margin-right:auto` → 右侧无动作时靠左）。
@@ -236,7 +231,7 @@ fn grid_row(left: AnyElement, right: AnyElement) -> AnyElement {
 }
 
 /// 计算器子视图（旧 `IndirectCostCalculatorView`）。
-fn calculator_view(st: CalcState, on_back: impl Fn() + 'static) -> AnyElement {
+fn calculator_view(st: CalcState) -> AnyElement {
     let st_fields = st.clone();
     let st_calc = st.clone();
     view()
@@ -251,7 +246,6 @@ fn calculator_view(st: CalcState, on_back: impl Fn() + 'static) -> AnyElement {
                 .items_center()
                 .flex_wrap()
                 .gap_2()
-                .child(back_btn(on_back))
                 .child(page_title("间接经费计算器")),
         )
         // .calc-form
@@ -711,7 +705,7 @@ fn item_children(item: &ReadSignal<Node>) -> Vec<Node> {
 }
 
 /// 树工具子视图（旧 `TreeListView`）。
-fn tree_view(ctl: TreeCtl, on_back: impl Fn() + 'static) -> AnyElement {
+fn tree_view(ctl: TreeCtl) -> AnyElement {
     // 按钮禁用态（旧页 canSibling / canChild / canDelete）
     let dis_sibling = {
         let c = ctl.clone();
@@ -752,7 +746,6 @@ fn tree_view(ctl: TreeCtl, on_back: impl Fn() + 'static) -> AnyElement {
                 .items_center()
                 .flex_wrap()
                 .gap_2()
-                .child(back_btn(on_back))
                 .child(page_title("树形列表工具")),
         )
         // .tl-toolbar
@@ -1089,18 +1082,52 @@ pub fn Page() -> impl IntoElement {
         .flex_1()
         .min_h(px(0.0))
         .bg(move || PAGE_BG)
-        .child(dynamic(move || {
-            let back = {
+        .child(dynamic(move || match sub.get() {
+            // 批次 I：子视图去「← 返回」，开卡即入全局历史栈，返回统一走侧栏。
+            Sub::Home => tools_home({
                 let s = sub_back;
-                move || s.set(Sub::Home)
-            };
-            match sub.get() {
-                Sub::Home => tools_home({
-                    let s = sub_back;
-                    move |v: Sub| s.set(v)
-                }),
-                Sub::Calc => calculator_view(calc.clone(), back),
-                Sub::Tree => tree_view(ctl.clone(), back),
-            }
+                move |v: Sub| {
+                    if let Some(tool) = match v {
+                        Sub::Calc => Some(0_u8),
+                        Sub::Tree => Some(1),
+                        Sub::Home => None,
+                    } {
+                        state::nav_push(state::NavFrame::Tools { tool });
+                    }
+                    s.set(v);
+                }
+            }),
+            Sub::Calc => calculator_view(calc.clone()),
+            Sub::Tree => tree_view(ctl.clone()),
         }))
+        .child(nav_cmd_hook(sub))
+}
+
+/// 全局返回命令钩子（批次 I）：tick 变动时按 arg 同步子视图（重进/退回首页）。
+fn nav_cmd_hook(sub: Signal<Sub>) -> AnyElement {
+    dynamic(move || {
+        let Some((tick, arg)) = state::nav_tools_cmd() else {
+            return view().into_element();
+        };
+        let _ = tick.get();
+        match arg.get_untracked() {
+            Some(0) => {
+                if sub.get_untracked() != Sub::Calc {
+                    sub.set(Sub::Calc);
+                }
+            }
+            Some(1) => {
+                if sub.get_untracked() != Sub::Tree {
+                    sub.set(Sub::Tree);
+                }
+            }
+            _ => {
+                if sub.get_untracked() != Sub::Home {
+                    sub.set(Sub::Home);
+                }
+            }
+        }
+        view().into_element()
+    })
+    .into_element()
 }

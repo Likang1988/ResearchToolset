@@ -41,7 +41,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use chrono::{Datelike, Local, NaiveDate, Utc, Weekday};
+use chrono::{Datelike, NaiveDate, Utc, Weekday};
 use nsh_base::{alert_dialog, input, select, theme, SelectItem, SelectValue};
 use nsh_core::canvas::{CanvasTextAlign, CanvasTextBaseline};
 use nsh_core::file_dialog::{FileFilter, OpenDialog, SaveDialog};
@@ -169,8 +169,9 @@ fn today_ms() -> i64 {
     ymd_ms(d.year(), d.month(), d.day()).unwrap_or(0)
 }
 
+// 批次 J · P0：私有副本上提，转调公共件（实现见 ui.rs / state.rs）。
 fn stamp() -> String {
-    Local::now().format("%Y%m%d_%H%M%S").to_string()
+    crate::ui::export_stamp()
 }
 
 /// 周一起点（旧 `Date.firstDayOfWeek = 1`，`setFirstDayOfThisWeek`）。

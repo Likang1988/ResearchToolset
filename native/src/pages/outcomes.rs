@@ -22,7 +22,6 @@
 
 use std::path::{Path, PathBuf};
 
-use chrono::Local;
 use nsh_base::{alert_dialog, input, select, theme, SelectItem, SelectValue};
 use nsh_core::file_dialog::{FileFilter, OpenDialog, SaveDialog};
 use nsh_core::prelude::*;
@@ -43,7 +42,7 @@ use crate::state;
 // ─────────────────────────────────────────────────────────────────────────────
 
 /// 空数据时日期筛选兜底起点（旧 src/dateDefaults.ts EMPTY_RANGE_START）。
-const EMPTY_RANGE_START: &str = "2020-01-01";
+const EMPTY_RANGE_START: &str = crate::ui::EMPTY_RANGE_START;
 
 /// 类型筛选「全部」哨兵（旧 filterType 默认值）。
 const ALL_TYPE: &str = "全部类型";
@@ -54,8 +53,6 @@ const ALL_STATUS: &str = "全部状态";
 /// 项目下拉首项（旧 `<option value="">全部成果</option>`）。
 const ALL_OUTCOMES: &str = "全部成果";
 
-/// 缺失附件时只读动作的前置提示（旧 alert 逐字，含换行）。
-const MISSING_HINT: &str = "该成果附件文件已被删除（可能为程序外操作）。\n可通过「替换」重新上传附件，或「删除」清理此附件记录。";
 
 /// 批量删除确认正文模板（旧 `<p>` 逐字，条数内插）。
 const DELETE_BODY: &str = "确定要删除选中的 {n} 条成果记录吗？相关附件也将被删除（如果存在）。此操作不可恢复。";
@@ -71,13 +68,15 @@ const OC_FILL: usize = 1;
 // 小工具（日期 / 文案 / 文件）
 // ─────────────────────────────────────────────────────────────────────────────
 
+// 批次 J · P0：私有副本上提，转调公共件（实现见 ui.rs / state.rs）。
 fn today_str() -> String {
-    Local::now().format("%Y-%m-%d").to_string()
+    crate::ui::today_str()
 }
 
 /// 导出文件名时间戳（旧 `YYYYMMDD_HHMMSS`）。
+// 批次 J · P0：私有副本上提，转调公共件（实现见 ui.rs / state.rs）。
 fn export_ts() -> String {
-    Local::now().format("%Y%m%d_%H%M%S").to_string()
+    crate::ui::export_stamp()
 }
 
 /// `x.trim() || null`。
@@ -267,19 +266,15 @@ enum Dlg {
 // core 直连（无 IPC）；错误前缀抄 tauri 命令原文
 // ─────────────────────────────────────────────────────────────────────────────
 
+// 批次 J · P0：私有副本上提，转调公共件（实现见 ui.rs / state.rs）。
 fn read_db<T>(what: &str, f: impl FnOnce(&Connection) -> Result<T, DbError>) -> Result<T, String> {
-    state::db()
-        .with(|c| f(c).map_err(|e| e.to_string()))
-        .map_err(|e| format!("{what}: {e}"))
+    state::read_db(what, ": ", f)
 }
 
 /// 写成功后 `state::refresh()`（全体 computed 失效重查）。
+// 批次 J · P0：私有副本上提，转调公共件（实现见 ui.rs / state.rs）。
 fn write_db<T>(what: &str, f: impl FnOnce(&Connection) -> Result<T, DbError>) -> Result<T, String> {
-    let out = read_db(what, f);
-    if out.is_ok() {
-        state::refresh();
-    }
-    out
+    state::write_db(what, ": ", f)
 }
 
 /// 旧 `refresh()`：按项目/全部拉成果 + `check_attachments` 校验（校验失败不阻断列表）。
@@ -320,21 +315,10 @@ fn load_projects() -> Result<Vec<ProjectVm>, String> {
 }
 
 /// 旧 `dateRange` useMemo：发表/授权日期的 min/max。
+// 批次 J · P0：私有副本上提，转调公共件（实现见 ui.rs / state.rs）。
 fn date_bounds(rows: &[OutcomeVm]) -> (String, String) {
-    let mut min = String::new();
-    let mut max = String::new();
-    for o in rows {
-        if o.publish_date.is_empty() {
-            continue;
-        }
-        if min.is_empty() || o.publish_date < min {
-            min = o.publish_date.clone();
-        }
-        if max.is_empty() || o.publish_date > max {
-            max = o.publish_date.clone();
-        }
-    }
-    (min, max)
+    let (a, b) = crate::ui::date_bounds_opt(rows, |o| Some(o.publish_date.as_str()));
+    (a.unwrap_or_default(), b.unwrap_or_default())
 }
 
 /// 旧 `filteredOutcomes` 的单条判定：类型/状态相等 + 关键词 contains
@@ -460,30 +444,9 @@ fn plain_label(text_value: &'static str) -> AnyElement {
 }
 
 /// 旧 `.form-error`（#c62828 / #ffebee / #ef9a9a）。
+// 批次 J · P0：私有副本上提，转调公共件（实现见 ui.rs / state.rs）。
 fn form_error(text_value: impl Fn() -> String + 'static) -> AnyElement {
-    dynamic(move || {
-        let msg = text_value();
-        if msg.is_empty() {
-            None
-        } else {
-            Some(
-                view()
-                    .px_3()
-                    .py(px(8.0))
-                    .rounded(px(crate::ui::FIELD_RADIUS))
-                    .border(px(1.0))
-                    .border_color(AdaptiveColor::rgb(0xEF9A9A, 0xEF9A9A))
-                    .bg(AdaptiveColor::rgb(0xFFEBEE, 0xFFEBEE))
-                    .child(
-                        text(msg)
-                            .text_size(px(12.0))
-                            .text_color(AdaptiveColor::rgb(0xC62828, 0xC62828)),
-                    )
-                    .into_element(),
-            )
-        }
-    })
-    .into_element()
+    crate::ui::form_error(text_value)
 }
 
 /// select 自绘触发器（NSH select 默认触发器不显示当前值）；`width=None` → flex_1。
@@ -617,7 +580,7 @@ fn placeholder_card(msg: impl Into<SharedString>, red: bool) -> AnyElement {
                 .text_size(px(12.0))
                 .text_color(move || {
                     if red {
-                        AdaptiveColor::rgb(0xC62828, 0xC62828)
+                        AdaptiveColor::rgb(crate::ui::ERROR_FG, crate::ui::ERROR_FG)
                     } else {
                         theme().muted_foreground
                     }
@@ -775,6 +738,17 @@ impl Ctl {
                 v.remove(i);
             }
             None => v.push(id),
+        });
+    }
+
+    /// 行空白处点击 = 单选切换（只选它；再点同一行取消）。多选走勾选框/全选。
+    fn select_only(self, id: i64) {
+        self.picked.update(|v| {
+            let only = v.len() == 1 && v[0] == id;
+            v.clear();
+            if !only {
+                v.push(id);
+            }
         });
     }
 
@@ -1049,10 +1023,16 @@ impl Ctl {
 
     fn attachment_action(self, o: OutcomeVm, action: &'static str) {
         self.menu_for.set(-1);
+        // 批次 I：动作前回库重拉该行，杜绝旧快照（同经费页）。
+        self.reload();
+        let Some(o) = self.rows.get_untracked().into_iter().find(|r| r.id == o.id) else {
+            self.info("该成果记录已不存在");
+            return;
+        };
         let path = o.attachment.clone();
         // 只读动作前置检查：文件已被程序外删除 → 明确提示（view/download/open_path）
         if matches!(action, "view" | "download" | "open_path") && path.is_some() && o.missing {
-            self.info(MISSING_HINT);
+            self.info(crate::ui::missing_hint("成果"));
             return;
         }
         match action {
@@ -1457,7 +1437,27 @@ fn outcome_row(ctl: Ctl, o: OutcomeVm, last: bool) -> AnyElement {
     .when(!last, |v| {
         v.border_b(px(1.0)).border_color(move || theme().border.opacity(0.4))
     })
-    .hover(|s| s.bg(move || crate::ui::hover_bg()))
+    // 批次 I（用户点名）：整行即勾选热区 + 选中淡蓝底（同经费页）。
+    .cursor_pointer()
+    // 状态阶梯（批次 I · 用户定档）：常态透明 → 悬停淡蓝 8%（同按钮 hover 一档）
+    // → 选中 14% → 选中+悬停 20%。四档同族蓝递增，选中态永不被悬停“洗白”。
+    .bg(move || {
+        if ctl.picked.get().iter().any(|p| *p == id) {
+            crate::ui::accent().opacity(0.14)
+        } else {
+            AdaptiveColor::TRANSPARENT
+        }
+    })
+    .on_press(move || ctl.select_only(id))
+    .hover(|s| {
+        s.bg(move || {
+            if ctl.picked.get().iter().any(|p| *p == id) {
+                crate::ui::accent().opacity(0.2)
+            } else {
+                crate::ui::accent().opacity(0.08)
+            }
+        })
+    })
     .into_element()
 }
 
@@ -1472,7 +1472,8 @@ fn attach_cell(ctl: Ctl, id: i64, has: bool, missing: bool) -> AnyElement {
         .into_element()
 }
 
-/// 旧 `.voucher-btn`（28×28；有附件=📎 蓝、缺失红、无附件=＋）。
+/// 附件格按钮（批次 I 用户点名统一：全部按经费页凭证皮 = 24×24、常态灰框、
+/// hover 蓝框 + 8% 淡蓝底、缺失 destructive 红边、按压半透）。
 fn attach_btn(ctl: Ctl, id: i64, has: bool, missing: bool) -> AnyElement {
     let title = if has {
         if missing {
@@ -1485,8 +1486,8 @@ fn attach_btn(ctl: Ctl, id: i64, has: bool, missing: bool) -> AnyElement {
     };
     let glyph = if has { "📎" } else { "＋" };
     view()
-        .w(px(28.0))
-        .h(px(28.0))
+        .w(px(24.0))
+        .h(px(24.0))
         .flex_shrink_0()
         .flex_row()
         .items_center()
@@ -1495,18 +1496,26 @@ fn attach_btn(ctl: Ctl, id: i64, has: bool, missing: bool) -> AnyElement {
         .border(px(1.0))
         .border_color(move || {
             if missing {
-                AdaptiveColor::rgb(0xE0A3A3, 0xE0A3A3)
-            } else if has {
-                crate::ui::accent().opacity(0.4)
+                theme().destructive
             } else {
                 theme().border
             }
         })
-        .bg(move || theme().background)
+        .bg(move || crate::ui::accent().opacity(0.0))
         .tooltip(crate::ui::tip(text(title)))
         .cursor_pointer()
-        .hover(|s| s.bg(move || theme().muted.opacity(0.5)))
+        .hover(|s| {
+            if missing {
+                s.bg(move || crate::ui::adaptive(0xFDECEA, 0xFDECEA).opacity(0.5))
+            } else {
+                s.border_color(move || crate::ui::accent())
+                    .bg(move || crate::ui::accent().opacity(0.08))
+            }
+        })
+        .active(|s| s.opacity(crate::ui::PRESS_OPACITY))
         .on_press_down(move |e: &PressEvent| {
+            // 批次 I（未即时刷新）：开菜单前重拉列表（日期边界有 bounds_init 卫兵，不动用户筛选）。
+            ctl.reload();
             let open = ctl.menu_for.get_untracked() == id;
             ctl.menu_xy.set((e.page_position.x.0, e.page_position.y.0));
             ctl.menu_for.set(if open { -1 } else { id });
@@ -1949,7 +1958,15 @@ pub fn Page() -> impl IntoElement {
             vec![table_frame(table_head(ctl), table_body_dyn(ctl)).into_element()]
         }))
         .child(dialog_layer(ctl))
-        .child(attach_menu_layer(ctl))
+        // 批次 I：收起时不占 gap 槽（同经费页处理）。
+        .child(
+            view()
+                .absolute()
+                .left(px(0.0))
+                .top(px(0.0))
+                .child(attach_menu_layer(ctl))
+                .into_element(),
+        )
         .on_mouse_move({
             let c = ctl.ocols;
             move |e: &MouseEvent| c.move_to(e.page_position.x.0)

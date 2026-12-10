@@ -1,0 +1,635 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>3D 模拟紫禁城 · 紫禁城光影</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Ma+Shan+Zheng&family=Noto+Serif+SC:wght@400;700;900&display=swap');
+
+  :root{
+    --gold:#e8b23a; --gold-lt:#ffd875; --gold-dk:#a06a10;
+    --red:#9e1c1c;  --red-lt:#c23a2a;  --red-dk:#6e0f10; --verm:#c0392b;
+    --wall:#b8332a; --wall-dk:#8f211b;
+    --jade:#ece0c0; --jade-dk:#c9b88f;
+    --sky1:#8ec5e8; --sky2:#d8ecf7; --ground:#9a9378;
+    --night:0;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;}
+  html,body{height:100%;overflow:hidden;}
+  body{
+    font-family:'Noto Serif SC',serif;
+    background:linear-gradient(180deg,var(--sky1),var(--sky2) 55%,#c9b892 55%,#b39f72);
+    color:#2a1810;
+    user-select:none;-webkit-user-select:none;
+    transition:background 1.2s ease;
+    cursor:grab;
+  }
+  body.night{--sky1:#0a1128;--sky2:#243354;--ground:#1a1a2c;
+    background:linear-gradient(180deg,#050a1e,#16233f 55%,#241d2c 55%,#141018);
+    cursor:grab;}
+  body.grabbing{cursor:grabbing;}
+
+  /* 天幕层：太阳/月亮、云、霞光、飞鸟 */
+  .sky{position:fixed;inset:0;z-index:0;overflow:hidden;pointer-events:none;}
+  .sun{position:absolute;right:16%;top:14%;width:120px;height:120px;border-radius:50%;
+    background:radial-gradient(circle,#fff7d6,#ffd875 40%,rgba(255,180,60,.35) 70%,transparent 75%);
+    filter:blur(1px);box-shadow:0 0 120px 40px rgba(255,205,90,.55);
+    transition:all 1.2s ease;}
+  body.night .sun{background:radial-gradient(circle,#f5f0d8,#d9d2b0 45%,rgba(180,190,220,.25) 70%,transparent 76%);
+    box-shadow:0 0 60px 10px rgba(180,200,255,.35);top:16%;right:22%;}
+  .haze{position:absolute;inset:0;
+    background:radial-gradient(120% 60% at 80% 10%,rgba(255,190,80,.22),transparent 60%),
+               linear-gradient(180deg,transparent 40%,rgba(255,170,80,.10) 60%,transparent 72%);}
+  body.night .haze{background:radial-gradient(120% 60% at 78% 16%,rgba(90,120,200,.18),transparent 60%),
+               linear-gradient(180deg,transparent 40%,rgba(40,50,90,.18) 60%,transparent 72%);}
+  .cloud{position:absolute;height:60px;background:rgba(255,255,255,.85);border-radius:50px;
+    filter:blur(6px);opacity:.9;animation:drift linear infinite;}
+  .cloud::before,.cloud::after{content:'';position:absolute;background:inherit;border-radius:50%;}
+  .cloud::before{width:60%;height:150%;top:-60%;left:15%;}
+  .cloud::after{width:45%;height:120%;top:-45%;left:55%;}
+  body.night .cloud{background:rgba(180,195,225,.22);}
+  @keyframes drift{from{transform:translateX(-30vw);}to{transform:translateX(130vw);}}
+
+  .bird{position:absolute;width:26px;height:10px;opacity:.55;animation:fly linear infinite;}
+  .bird::before,.bird::after{content:'';position:absolute;top:0;width:12px;height:9px;
+    background:#332;clip-path:polygon(0 100%,50% 0,100% 100%);}
+  .bird::before{left:0;animation:flap .5s ease-in-out infinite;}
+  .bird::after{right:0;animation:flap .5s ease-in-out infinite;}
+  @keyframes flap{0%,100%{transform:scaleY(.35);}50%{transform:scaleY(1);}}
+  @keyframes fly{from{left:-6%;}to{left:110%;}}
+
+  /* 星 */
+  .star{position:absolute;width:2px;height:2px;border-radius:50%;background:#fff;opacity:0;
+    animation:twinkle 4s ease-in-out infinite;}
+  body.night .star{opacity:.9;}
+  @keyframes twinkle{0%,100%{opacity:.2;transform:scale(.6);}50%{opacity:1;transform:scale(1.4);}}
+
+  /* 3D 舞台 */
+  .stage{position:fixed;inset:0;z-index:1;perspective:1400px;perspective-origin:50% 46%;}
+  .scene{position:absolute;left:50%;top:60%;width:0;height:0;transform-style:preserve-3d;
+    transition:transform .9s cubic-bezier(.5,.05,.2,1);will-change:transform;}
+  .scene.drag{transition:none;}
+  .world{position:absolute;transform-style:preserve-3d;transform:translate3d(0,-40px,0);}
+
+  /* 地面 */
+  .ground{position:absolute;left:0;top:0;transform-style:preserve-3d;}
+  .plane{position:absolute;background:
+      linear-gradient(90deg,rgba(0,0,0,.06) 0 2px,transparent 2px 22px) 0 0/22px 22px,
+      linear-gradient(0deg,rgba(0,0,0,.06) 0 2px,transparent 2px 22px) 0 0/22px 22px,
+      linear-gradient(180deg,#a89e80,#8a7f63);
+    border-radius:6px;box-shadow:inset 0 0 200px rgba(0,0,0,.25);}
+  body.night .plane{background:linear-gradient(180deg,#26242f,#1a1720);
+    box-shadow:inset 0 0 200px rgba(0,0,0,.6);}
+  .axis{position:absolute;top:0;transform-style:preserve-3d;}
+  .marble{background:linear-gradient(90deg,#efe6cc,#d8c9a6 40%,#efe6cc);opacity:.55;}
+
+  /* 通用 3D 面 */
+  .m{position:absolute;left:0;top:0;transform-origin:0 0;backface-visibility:hidden;}
+
+  /* 发光（夜晚） */
+  body.night .glow{background:radial-gradient(circle,rgba(255,190,80,.95),rgba(255,120,40,.25) 70%,transparent) !important;
+    box-shadow:0 0 18px 6px rgba(255,160,50,.7);}
+  body.night .window{background:linear-gradient(180deg,#ffcf7a,#ff9c3a) !important;
+    box-shadow:0 0 14px 4px rgba(255,150,40,.6) inset,0 0 20px 2px rgba(255,150,40,.4);}
+
+  /* UI */
+  .title{position:fixed;left:26px;top:22px;z-index:20;pointer-events:none;}
+  .title h1{font-family:'Ma Shan Zheng',serif;font-size:clamp(38px,6vw,76px);line-height:.9;
+    color:#fff;text-shadow:0 3px 0 var(--red-dk),0 3px 14px rgba(0,0,0,.4);letter-spacing:4px;}
+  .title .en{font-size:11px;letter-spacing:7px;color:#fff;text-transform:uppercase;opacity:.9;
+    margin-top:6px;text-shadow:0 1px 6px rgba(0,0,0,.5);font-weight:700;}
+  .title .sub{font-size:13px;color:#fff5e2;margin-top:2px;opacity:.92;letter-spacing:2px;
+    text-shadow:0 1px 4px rgba(0,0,0,.5);}
+
+  .panel{position:fixed;z-index:20;display:flex;gap:8px;flex-wrap:wrap;
+    background:rgba(20,10,6,.42);backdrop-filter:blur(9px);
+    border:1px solid rgba(232,178,58,.45);border-radius:14px;padding:9px;
+    box-shadow:0 8px 30px rgba(0,0,0,.3);}
+  .panel.bottom{left:50%;bottom:20px;transform:translateX(-50%);justify-content:center;max-width:94vw;}
+  .panel.right{right:18px;top:50%;transform:translateY(-50%);flex-direction:column;align-items:stretch;}
+  .btn{font-family:'Noto Serif SC',serif;font-weight:700;cursor:pointer;
+    color:#ffe9c4;background:linear-gradient(180deg,rgba(158,28,28,.65),rgba(110,15,16,.75));
+    border:1px solid rgba(232,178,58,.55);border-radius:9px;padding:9px 14px;font-size:13.5px;
+    letter-spacing:1px;transition:.2s;white-space:nowrap;}
+  .btn:hover{background:linear-gradient(180deg,rgba(200,60,40,.85),rgba(158,28,28,.9));
+    color:#fff;transform:translateY(-2px);box-shadow:0 6px 18px rgba(160,30,20,.4);}
+  .btn.on{background:linear-gradient(180deg,var(--gold-lt),var(--gold));color:#4a2600;
+    border-color:#fff2cf;box-shadow:0 0 16px rgba(255,200,90,.6);}
+  .ico{width:34px;height:34px;display:grid;place-items:center;font-size:16px;padding:0;}
+
+  .hud{position:fixed;right:18px;bottom:22px;z-index:20;text-align:right;pointer-events:none;
+    font-size:11.5px;color:#fff;opacity:.8;text-shadow:0 1px 5px rgba(0,0,0,.6);line-height:1.7;
+    letter-spacing:1px;}
+  .compass{position:fixed;left:20px;bottom:22px;z-index:20;width:66px;height:66px;border-radius:50%;
+    background:radial-gradient(circle,rgba(20,10,6,.55),rgba(20,10,6,.3));
+    border:1px solid rgba(232,178,58,.5);display:grid;place-items:center;
+    box-shadow:0 6px 20px rgba(0,0,0,.3);}
+  .compass .ring{position:absolute;inset:6px;border-radius:50%;border:1px dashed rgba(255,220,150,.35);}
+  .needle{position:absolute;top:7px;left:50%;width:2px;height:24px;transform-origin:50% 26px;
+    background:linear-gradient(180deg,#ff5a3c 0 50%,#e8b23a 50% 100%);
+    transform:translateX(-50%) rotate(0deg);}
+  .compass span{position:absolute;font-size:9px;color:#ffe9c4;font-weight:700;}
+  .compass span.n{top:2px;} .compass span.s{bottom:2px;} .compass span.e{right:5px;} .compass span.w{left:5px;}
+
+  .hint{position:fixed;left:50%;top:22px;transform:translateX(-50%);z-index:25;
+    background:rgba(20,10,6,.5);border:1px solid rgba(232,178,58,.4);color:#ffe9c4;
+    padding:8px 18px;border-radius:30px;font-size:13px;letter-spacing:2px;backdrop-filter:blur(6px);
+    opacity:0;transition:opacity .6s;pointer-events:none;}
+  .hint.show{opacity:1;}
+  @media(max-width:640px){.panel.right{display:none;} .hud{font-size:10px;}}
+</style>
+</head>
+<body>
+
+<div class="sky" id="sky">
+  <div class="sun" id="sun"></div>
+  <div class="haze"></div>
+</div>
+
+<div class="title">
+  <h1>紫禁城</h1>
+  <div class="en">The Forbidden City</div>
+  <div class="sub">中轴线 · 模拟复原</div>
+</div>
+
+<div class="stage">
+  <div class="scene" id="scene"><div class="world" id="world"></div></div>
+</div>
+
+<div class="hint" id="hint">拖拽旋转视角 · 滚轮/双指缩放 · 空格自动巡览</div>
+
+<div class="panel right">
+  <button class="btn ico on" id="bDay" title="白昼">☀️</button>
+  <button class="btn ico" id="bDusk" title="夕阳">🌇</button>
+  <button class="btn ico" id="bNight" title="夜景">🌙</button>
+  <button class="btn ico" id="bTour" title="自动巡览">🎞️</button>
+  <button class="btn ico" id="bReset" title="复位">⟲</button>
+</div>
+
+<div class="panel bottom">
+  <button class="btn" data-view="pan">全景俯瞰</button>
+  <button class="btn" data-view="front">午门正面</button>
+  <button class="btn" data-view="taihe">太和殿</button>
+  <button class="btn" data-view="jiao">角楼</button>
+  <button class="btn" data-view="top">中轴线</button>
+</div>
+
+<div class="compass"><div class="ring"></div><div class="needle" id="needle"></div>
+  <span class="n">北</span><span class="s">南</span><span class="e">东</span><span class="w">西</span></div>
+
+<div class="hud" id="hud">
+  方位角 <b id="hYaw">0°</b> · 俯仰 <b id="hPitch">22°</b><br>
+  纵深 <b id="hZoom">1.0×</b>
+</div>
+
+<script>
+/* ============ 3D 辅助几何 ============ */
+const world = document.getElementById('world');
+const scene = document.getElementById('scene');
+const NS='http://www.w3.org/1999/xhtml';
+function el(cls, parent=world){const d=document.createElement('div');d.className=cls;parent.appendChild(d);return d;}
+function px(n){return n+'px';}
+// 创建 3D 面：中心对齐，给定中心坐标(cX,cY,cZ)、宽w高h、旋转
+function face({x=0,y=0,z=0,w,h,rx=0,ry=0,rz=0,cls='',bg,border,bright=1,op=1,origin='center',parent=world,clip}){
+  const d=el('m '+cls,parent);
+  d.style.width=px(w); d.style.height=px(h);
+  if(bg) d.style.background=bg;
+  if(border) d.style.border=border;
+  if(clip) d.style.clipPath=clip;
+  d.style.opacity=op;
+  d.style.filter=`brightness(${bright})`;
+  d.style.transformOrigin=origin;
+  // 面默认位于其中心；先移动到中心再旋转，再平移。用负 margin 居中：
+  d.style.left='50%'; d.style.top='50%'; d.style.marginLeft=px(-w/2); d.style.marginTop=px(-h/2);
+  d.style.transform=`translate3d(${px(x)},${px(-y)},${px(z)}) rotateX(${rx}deg) rotateY(${ry}deg) rotateZ(${rz}deg)`;
+  return d;
+}
+
+// 长方体：以底面中心 (x,z)、底高 baseY、尺寸 w*d*h
+function box({x=0,z=0,w,d,h,base=0,color='var(--wall)',cls='',bright=1,shades={t:1.12,b:.4,front:1,back:.72,left:.85,right:1.02},parent=world}){
+  const cy=base+h/2;
+  const g=(s)=>bright*s;
+  const grp=el('g',parent); grp.style.position='absolute';
+  grp.style.transform=`translate3d(${px(x)},${px(-cy)},${px(z)})`;
+  grp.style.transformStyle='preserve-3d';
+  face({x:0,y:0,z:d/2,w,h,cls,bg:color,bright:g(shades.front),parent:grp});
+  face({x:0,y:0,z:-d/2,w,h,cls,bg:color,bright:g(shades.back),parent:grp});
+  face({x:w/2,y:0,z:0,w:d,h,ry:90,cls,bg:color,bright:g(shades.right),parent:grp});
+  face({x:-w/2,y:0,z:0,w:d,h,ry:-90,cls,bg:color,bright:g(shades.left),parent:grp});
+  face({x:0,y:h/2,z:0,w,d,rx:-90,cls,bg:color,bright:g(shades.t),parent:grp});
+  face({x:0,y:-h/2,z:0,w,d,rx:90,cls,bg:color,bright:g(shades.b),parent:grp});
+  return grp;
+}
+
+// 四坡庑殿顶：以底中心 (x,z) baseY、底 w*d、坡高 rh。返回组。
+function roof({x=0,z=0,w,d,rh,base=0,color='var(--gold)',over=10,parent=world,ridgeRatio=.45,ridgeT=8}){
+  const g=el('g',parent); g.style.transformStyle='preserve-3d';
+  g.style.transform=`translate3d(${px(x)},${px(-base)},${px(z)})`;
+  const ew=w+over*2, ed=d+over*2;           // 含出檐
+  const rw=w*ridgeRatio;                    // 正脊长度
+  const Ls=Math.hypot(rh,(d/2));            // 前后坡斜高
+  const La=Math.hypot(rh,(w/2));            // 山面相关
+  const aF=Math.atan2(rh,d/2)*180/Math.PI;  // 前后坡与水平夹角
+  const aS=Math.atan2(rh,w/2)*180/Math.PI;
+  // 正脊顶（黄色平面小梁）
+  face({parent:g,x:0,y:rh,z:0,w:rw,d:ridgeT,rx:-90,bg:color,bright:1.15});
+  // 前后坡（梯形，下檐长=ew,上=脊,用clip收口）
+  const hF=Ls, topW=rw, botW=ew, th=hF;
+  face({parent:g,x:0,y:rh/2,z:d/2+over*.2,w:botW,h:th,rx:-(90-aF),
+        clip:`polygon(${(100-(topW/botW*100))/2}% 0,${(100+(topW/botW*100))/2}% 0,100% 100%,0 100%)`,
+        bg:color,bright:.98,origin:'50% 100%',
+        });
+  face({parent:g,x:0,y:rh/2,z:-(d/2+over*.2),w:botW,h:th,rx:(90-aF),
+        clip:`polygon(0 0,100% 0,${(100+(topW/botW*100))/2}% 100%,${(100-(topW/botW*100))/2}% 100%)`,
+        bg:color,bright:.82,origin:'50% 0%',
+        });
+  // 左右山面（三角形，clip 由梯形→三角形）
+  face({parent:g,x:w/2+over*.2,y:rh/2,z:0,w:d+over*2,h:hF,ry:90,rx:-(90-aS),
+        clip:`polygon(50% 0,100% 100%,0 100%)`,bg:color,bright:.86,origin:'50% 100%'});
+  face({parent:g,x:-(w/2+over*.2),y:rh/2,z:0,w:d+over*2,h:hF,ry:-90,rx:(90-aS),
+        clip:`polygon(50% 0,100% 100%,0 100%)`,bg:color,bright:.7,origin:'50% 100%'});
+  // 檐口金边：一圈薄金线
+  box({x,z,w:ew,d:ed,h:3,base:-3,color:'var(--gold-dk)',parent:g,shades:{t:.5,front:.85,left:.8,right:1,back:.7,b:.3}});
+  return g;
+}
+
+// 攒尖顶（方形殿，四棱锥合于尖）
+function pyramid({x=0,z=0,w,d,rh,base=0,color='var(--gold)',over=6,parent=world}){
+  const g=el('g',parent); g.style.transformStyle='preserve-3d';
+  g.style.transform=`translate3d(${px(x)},${px(-base)},${px(z)})`;
+  const ew=w+over*2, ed=d+over*2;
+  const sL=Math.hypot(rh,w/2);
+  const ang=Math.atan2(rh,w/2)*180/Math.PI;
+  // 四个坡：梯形→三角形 由 clip，绕底边向中心合拢
+  face({parent:g,x:0,y:rh/2,z:d/2,w:ew,h:sL,rx:-(90-ang),clip:'polygon(50% 0,100% 100%,0 100%)',
+        bg:color,bright:1,origin:'50% 100%'});
+  face({parent:g,x:0,y:rh/2,z:-d/2,w:ew,h:sL,rx:(90-ang),clip:'polygon(50% 0,100% 100%,0 100%)',
+        bg:color,bright:.8,origin:'50% 0%'});
+  face({parent:g,x:w/2,y:rh/2,z:0,w:ed,h:sL,ry:90,rx:-(90-ang),clip:'polygon(50% 0,100% 100%,0 100%)',
+        bg:color,bright:.88,origin:'50% 100%'});
+  face({parent:g,x:-w/2,y:rh/2,z:0,w:ed,h:sL,ry:-90,rx:(90-ang),clip:'polygon(50% 0,100% 100%,0 100%)',
+        bg:color,bright:.72,origin:'50% 100%'});
+  // 宝顶
+  box({parent:g,x:0,z:0,w:6,d:6,h:14,base:rh,color:'var(--gold)',shades:{t:1.3,front:1.1,left:1,right:1.1,back:.9,b:.6}});
+  box({parent:g,x,z:0,w:ew,d:ed,h:3,base:-3,color:'var(--gold-dk)'});
+  return g;
+}
+
+/* ============ 材质 ============ */
+const M={
+  red:'linear-gradient(180deg,#c23a2a,#8f1a1a)',
+  redD:'linear-gradient(180deg,#a52822,#6e0f10)',
+  wall:'linear-gradient(180deg,#c8382b 0%,#b02a22 60%,#8f211b)',
+  gold:'linear-gradient(180deg,#ffd875,#e8b23a 55%,#c8891a)',
+  goldD:'linear-gradient(180deg,#f0c457,#c8891a 60%,#8a5a10)',
+  jade:'linear-gradient(180deg,#f4ecd4,#d9c9a4 70%,#c2b084)',
+  jadeSide:'linear-gradient(180deg,#e4d8b8,#bfae86)',
+  dark:'#241310'
+};
+function marbleSteps(x,z,w,n=4,stepH=6,parent=world){
+  for(let i=0;i<n;i++){
+    box({x,z,w:w-i*3,d:w-i*3,h:stepH,base:i*stepH,color:M.jade,parent,
+      shades:{t:1.08,front:.92,left:.86,right:1.02,back:.75,b:.5}});
+  }
+}
+
+/* ============ 布局（Z 越大越北/远；中轴 X=0）============ */
+const Z_FRONT=-900, Z_BACK=900, WALL_H=60;
+
+// 地面
+const ground=el('ground');
+ground.style.transformStyle='preserve-3d';
+face({parent:ground,x:0,y:0,z:0,w:2600,d:2600,rx:-90,cls:'plane',origin:'center'});
+// 中轴线金水河感 & 御道
+face({parent:ground,x:0,y:0.5,z:0,w:70,d:1750,rx:-90,bg:'linear-gradient(180deg,#e8dcb8,#cdb98a)',origin:'center',op:.8});
+face({parent:ground,x:0,y:1,z:0,w:22,d:1750,rx:-90,bg:'linear-gradient(180deg,#f6efcf,#e2d3a6)',origin:'center',op:.7});
+
+// 四面宫墙 + 角楼
+function perimeter(){
+  box({x:0,z:Z_FRONT,w:1000,d:26,h:WALL_H,base:0,color:M.wall,shades:{front:1.02,back:.8,left:.85,right:1}});
+  box({x:0,z:Z_BACK,w:1000,d:26,h:WALL_H,base:0,color:M.wall,shades:{front:.8,back:1.02,left:.85,right:1}});
+  box({x:-500,z:0,w:26,d:Math.abs(Z_BACK-Z_FRONT),h:WALL_H,base:0,color:M.wall,shades:{left:1.05,right:.75,front:.9,back:.9}});
+  box({x:500,z:0,w:26,d:Math.abs(Z_BACK-Z_FRONT),h:WALL_H,base:0,color:M.wall,shades:{right:1.05,left:.75,front:.9,back:.9}});
+  // 墙顶黄琉璃
+  roof({x:0,z:Z_FRONT,w:1000,d:26,rh:14,base:WALL_H,color:M.goldD,over:2});
+  roof({x:0,z:Z_BACK,w:1000,d:26,rh:14,base:WALL_H,color:M.goldD,over:2});
+  // 四角楼
+  [[-500,Z_FRONT],[500,Z_FRONT],[-500,Z_BACK],[500,Z_BACK]].forEach(([x,z],i)=>{
+    cornerTower(x,z,WALL_H);
+  });
+}
+function cornerTower(x,z,base){
+  const g=el('g'); g.style.transform=`translate3d(${px(x)},${px(-base)},${px(z)})`;
+  g.style.transformStyle='preserve-3d';
+  box({parent:g,w:46,d:46,h:40,base,color:M.red});
+  box({parent:g,w:56,d:56,h:8,base:40,color:M.jade});
+  pyramid({parent:g,w:40,d:40,rh:30,base:48,color:M.gold,over:8});
+  pyramid({parent:g,w:22,d:22,rh:16,base:66,color:M.gold,over:4});
+  addLantern(g,0,44,0,.9);
+}
+
+// 台基 + 主体大殿 生成器
+function hall({x=0,z=0,w,d,baseH=22,bodyH=52,rh=34,tiers=1,plat=3,platformW,platformD,label}){
+  const g=el('g'); g.style.transform=`translate3d(${px(x)},0,${px(z)})`; g.style.transformStyle='preserve-3d';
+  const pw=platformW||w+70, pd=platformD||d+70;
+  // 三层汉白玉台基
+  marbleSteps(0,0,pw,plat,baseH/plat,g);
+  // 栏杆（台基四缘小金柱列）
+  for(let s=0;s<4;s++){
+    const len = s%2? pw : pd;
+    const dir = s%2? 'x':'z';
+    const off = (s%2? w:d)/2 + 30;
+    const n = Math.floor(len/34);
+    for(let i=0;i<=n;i++){
+      const t=-len/2+i*34;
+      const px_= s%2? t : (s==0? off:-off);
+      const pz= s%2? (s==1? off:-off) : t;
+      box({parent:g,x:px_,z:pz,w:4,d:4,h:11,base:baseH,color:M.jade,shades:{t:1.1}});
+    }
+  }
+  // 御路石斜雕龙（正面）
+  box({parent:g,x:0,z:pd/2-6,w:34,d:6,h:baseH*.8,base:baseH*.1,color:M.jade,shades:{front:1.05,back:.7,left:.9,right:1,t:.8,b:.4}});
+  // 殿身：重檐=上层小+檐+下层大
+  let y=baseH;
+  // 下层身
+  box({parent:g,w,d,h:bodyH,base:y,color:M.red,shades:{front:1.04,back:.75,left:.86,right:1.06,t:1,left:.8}});
+  // 门窗列（正立面发光格）
+  const cols=Math.max(3,Math.floor(w/34));
+  for(let i=0;i<cols;i++){
+    const cx=-w/2+w/(cols)*(i+.5);
+    face({parent:g,x:cx,y:y+bodyH*.5,z:d/2+.5,w:w/cols*.66,h:bodyH*.62,
+      cls:'window',bg:'linear-gradient(180deg,#3a1a14,#241010)',border:'1px solid rgba(232,178,58,.55)'});
+  }
+  // 额枋金带
+  box({parent:g,w:w+4,d:d+4,h:5,base:y+bodyH-6,color:M.gold,shades:{t:1.1,front:1.05,left:.9,right:1.05,back:.8,b:.5}});
+  y+=bodyH;
+  if(tiers>1){
+    // 下层檐
+    roof({parent:g,w:w+46,d:d+46,rh:20,base:y,color:M.goldD,over:8,ridgeRatio:.5});
+    y+=18;
+    // 上层身
+    box({parent:g,w:w*.72,d:d*.72,h:bodyH*.72,base:y,color:M.red,shades:{front:1.04,left:.86,right:1.06,back:.75,t:1}});
+    const c2=Math.max(3,Math.floor(w*.72/34));
+    for(let i=0;i<c2;i++){const cx=-w*.72/2+w*.72/c2*(i+.5);
+      face({parent:g,x:cx,y:y+bodyH*.36,z:d*.36+.5,w:w*.72/c2*.6,h:bodyH*.5,
+        cls:'window',bg:'linear-gradient(180deg,#3a1a14,#241010)',border:'1px solid rgba(232,178,58,.55)'});}
+    box({parent:g,w:w*.72+4,d:d*.72+4,h:4,base:y+bodyH*.72-5,color:M.gold,shades:{t:1.15,front:1.05,left:.9,right:1.05,back:.8,b:.5}});
+    y+=bodyH*.72;
+  }
+  // 主顶
+  roof({parent:g,w:w*(tiers>1?.72:1),d:d*(tiers>1?.72:1),rh,base:y,color:M.gold,over:14});
+  // 檐角垂兽/金凤点：四角小铜铃（夜晚发光）
+  [[-w/2,-d/2],[w/2,-d/2],[-w/2,d/2],[w/2,d/2]].forEach(([ax,az])=>{
+    box({parent:g,x:ax*0.96,z:az*0.96,w:6,d:6,h:9,base:base,color:'var(--gold)',glow:1,
+      cls:'glow',shades:{t:1.3,front:1.2,left:1,right:1.2,back:1,b:.6}});
+  });
+  addLantern(g,0,y-4,0,1.4);
+  return g;
+}
+
+// 宫门（城台+门楼，多门洞）
+function gate({x=0,z=0,w,d,platformW,platformD,label}){
+  const base=24, g=el('g'); g.style.transform=`translate3d(${px(x)},0,${px(z)})`; g.style.transformStyle='preserve-3d';
+  const pw=platformW||w+46, pd=platformD||d+40;
+  box({parent:g,w:pw,d:pd,h:base,base:0,color:M.jade,shades:{t:1.05,front:.92,left:.86,right:1.02,back:.78,b:.5}});
+  // 城台墩（红）
+  box({parent:g,w,d,h:44,base,color:M.redD,shades:{front:1.02,left:.84,right:1.04,back:.72,t:.9,b:.5}});
+  // 门洞（深色）
+  const nd=Math.max(3,Math.floor(w/72));
+  for(let i=0;i<nd;i++){const cx=-w/2+w/nd*(i+.5);
+    face({parent:g,x:cx,y:color?0:0,});
+    face({parent:g,x:cx,y:22,z:d/2+.5,w:w/nd*.5,h:30,rx:0,
+      clip:'polygon(20% 100%,20% 22%,50% 4%,80% 22%,80% 100%)',bg:'#160a08'});}
+  // 城台顶栏杆
+  box({parent:g,w:w+8,d:d+8,h:4,base:44,color:M.jade,shades:{t:1.1,front:.95,left:.9,right:1.02,back:.8,b:.5}});
+  // 门楼（两层檐小殿）
+  let y=48;
+  box({parent:g,w:w*.86,d:d*.7,h:34,base:y,color:M.red,shades:{front:1.04,left:.86,right:1.06,back:.75,t:1}});
+  const cc=Math.max(4,Math.floor(w*.86/26));
+  for(let i=0;i<cc;i++){const cx=-w*.86/2+w*.86/cc*(i+.5);
+    face({parent:g,x:cx,y:y+17,z:d*.35+.5,w:w*.86/cc*.5,h:20,cls:'window',
+      bg:'linear-gradient(180deg,#3a1a14,#241010)',border:'1px solid rgba(232,178,58,.5)'});}
+  box({parent:g,w:w*.86+4,d:d*.7+4,h:4,base:y+29,color:M.gold,shades:{t:1.15,front:1.05,left:.9,right:1.05,back:.8,b:.5}});
+  y+=34;
+  roof({parent:g,w:w*.86,d:d*.7,rh:18,base:y,color:M.goldD,over:10,ridgeRatio:.5});
+  y+=16;
+  box({parent:g,w:w*.6,d:d*.5,h:20,base:y,color:M.red,shades:{front:1.04,left:.86,right:1.06,back:.75,t:1}});
+  y+=20;
+  roof({parent:g,w:w*.6,d:d*.5,rh:20,base:y,color:M.gold,over:10});
+  return g;
+}
+
+// 攒尖方殿（中和殿）
+function squareHall({x=0,z=0,w=110,rh=52,baseH=22}){
+  const g=el('g'); g.style.transform=`translate3d(${px(x)},0,${px(z)})`; g.style.transformStyle='preserve-3d';
+  marbleSteps(0,0,w+46,3,baseH/3,g);
+  const y=baseH;
+  box({parent:g,w,d:w,h:40,base:y,color:M.red,shades:{front:1.04,left:.86,right:1.06,back:.75,t:1}});
+  for(let s=0;s<4;s++){
+    const n=Math.max(3,Math.floor(w/28));
+    for(let i=0;i<n;i++){const t=-w/2+w/n*(i+.5);
+      const px_= s%2? (s==0? w/2+.5:-w/2-.5): t;
+      const pz= s%2? t : (s==2? w/2+.5:-w/2-.5);
+      face({parent:g,x:px_,y:y+20,z:pz,ry:(s%2? (s==0?90:-90):0),w:w/n*.55,h:26,cls:'window',
+        bg:'linear-gradient(180deg,#3a1a14,#241010)',border:'1px solid rgba(232,178,58,.5)'});}
+  }
+  box({parent:g,w:w+4,d:w+4,h:4,base:y+34,color:M.gold,shades:{t:1.15,front:1.05,left:.9,right:1.05,back:.8,b:.5}});
+  pyramid({parent:g,w,d:w,rh,base:y+38,color:M.gold,over:14});
+  addLantern(g,0,y+18,0,1.2);
+  return g;
+}
+
+// 长廊庑房
+function cloister(x,z,len,dir){
+  const g=el('g'); g.style.transform=`translate3d(${px(x)},0,${px(z)})`; g.style.transformStyle='preserve-3d';
+  const w=dir==='x'?len:22, d=dir==='x'?22:len;
+  box({parent:g,w,d,h:26,base:8,color:M.red,shades:{front:1.02,left:.86,right:1.04,back:.76,t:.95,b:.5}});
+  const n=Math.floor((dir==='x'?len:d)/24);
+  for(let i=0;i<n;i++){
+    const t=-(dir==='x'?len:d)/2+(dir==='x'?len:d)/n*(i+.5);
+    const px_=dir==='x'?t:(dir==='y'? -d/2-.5 :0), pz=dir==='x'?0:(t);
+    if(dir==='x') face({parent:g,x:px_,y:21,z:d/2+.4,w:(dir==='x'?len:d)/n*.55,h:16,cls:'window',bg:'#241010'});
+  }
+  box({parent:g,w:w+6,d:d+6,h:3,base:32,color:M.goldD,shades:{t:1.1}});
+  roof({parent:g,w:w+6,d:d+6,rh:12,base:34,color:M.goldD,over:6,ridgeRatio:.8});
+  return g;
+}
+
+// 灯笼（夜晚发光）
+function addLantern(parent,x,y,z,sc=1){
+  [-1,1].forEach(s=>{
+    const g=el('g',parent); g.style.transform=`translate3d(${px(x+s*8*sc)},${px(-y)},${px(z)})`;
+    g.style.transformStyle='preserve-3d';
+    face({parent:g,x:0,y:-24*sc,z:0,w:3*sc,h:12*sc,bg:'#7a2b12'});
+    face({parent:g,x:0,y:-14*sc,z:0,w:12*sc,h:18*sc,cls:'glow',
+      clip:'polygon(30% 0,70% 0,100% 50%,70% 100%,30% 100%,0 50%)',
+      bg:'radial-gradient(circle,#ffd27a,#e23b2c)'});
+    face({parent:g,x:0,y:-14*sc,z:0.2,w:12*sc,h:18*sc,cls:'glow',rx:90,
+      clip:'polygon(30% 0,70% 0,100% 50%,70% 100%,30% 100%,0 50%)',
+      bg:'radial-gradient(circle,#ffd27a,#e23b2c)'});
+    face({parent:g,x:0,y:-21*sc,z:0,w:6*sc,h:3*sc,bg:'var(--gold)',rx:0});
+    face({parent:g,x:0,y:-5*sc,z:0,w:2*sc,h:6*sc,bg:'var(--gold)'});
+  });
+}
+
+/* ============ 场景装配 ============ */
+perimeter();
+gate({x:0,z:-780,w:230,d:46,label:'午门',platformW:300,platformD:70});
+gate({x:0,z:-430,w:250,d:40,label:'太和门',platformW:320});
+// 外朝三殿
+hall({x:0,z:-40,w:300,d:180,rh:44,tiers:2,baseH:30});                 // 太和殿
+squareHall({x:0,z:200,w:96,rh:46});                                    // 中和殿
+hall({x:0,z:360,w:210,d:150,rh:38,tiers:2,baseH:24});                  // 保和殿
+// 后廷
+hall({x:0,z:560,w:150,d:110,rh:30,tiers:1,baseH:20});                  // 乾清门区示意
+gate({x:0,z:760,w:170,d:34,label:'神武门',platformW:230});
+// 东西六宫庑房
+for(let zz=-300;zz<=650;zz+=180){
+  cloister(-330,zz,150,'z'); cloister(330,zz,150,'z');
+}
+// 中轴金水桥：五座白石桥
+for(let i=-2;i<=2;i++){
+  box({x:i*46,z:-250,w:26,d:60,h:8,base:2,color:M.jade,shades:{t:1.08,front:.95,left:.88,right:1.02,back:.8,b:.5}});
+}
+// 华表
+[-90,90].forEach(x=>{
+  box({x,z:-560,w:12,d:12,h:8,base:0,color:M.jade});
+  box({x,z:-560,w:9,d:9,h:86,base:8,color:M.jade,shades:{t:1.05,front:1,left:.9,right:1.04,back:.85,b:.6}});
+  box({x,z:-560,w:20,d:20,h:5,base:64,color:M.jade,shades:{t:1.1}});
+  box({x,z:-560,w:16,d:16,h:6,base:94,color:M.jade,shades:{t:1.1,front:1.02}});
+  pyramid({x,z:-560,w:14,d:14,rh:16,base:100,color:M.jade,over:2});
+});
+
+/* 天幕补充：云 & 鸟 */
+const sky=document.getElementById('sky');
+for(let i=0;i<6;i++){
+  const c=document.createElement('div');c.className='cloud';
+  c.style.top=(6+Math.random()*38)+'%';
+  const s=.6+Math.random()*1.2;c.style.transform=`scale(${s})`;
+  c.style.width=(90+Math.random()*120)+'px';
+  c.style.animationDuration=(60+Math.random()*80)+'s';
+  c.style.animationDelay=(-Math.random()*120)+'s';
+  c.style.opacity=.5+Math.random()*.4;
+  sky.appendChild(c);
+}
+for(let i=0;i<5;i++){
+  const b=document.createElement('div');b.className='bird';
+  b.style.top=(14+Math.random()*22)+'%';
+  b.style.animationDuration=(24+Math.random()*22)+'s';
+  b.style.animationDelay=(-Math.random()*40)+'s';
+  b.style.transform=`scale(${.6+Math.random()*.8})`;
+  sky.appendChild(b);
+}
+for(let i=0;i<40;i++){
+  const s=document.createElement('div');s.className='star';
+  s.style.left=Math.random()*100+'%';s.style.top=Math.random()*50+'%';
+  s.style.animationDelay=(Math.random()*4)+'s';
+  sky.appendChild(s);
+}
+
+/* ============ 视角控制 ============ */
+let yaw=-28, pitch=22, zoom=1, targetYaw=yaw, targetPitch=pitch, targetZoom=zoom;
+let auto=false, lastAct=0;
+const VIEWS={
+  pan:{yaw:-24,pitch:34,zoom:.78,tx:0,ty:60},
+  front:{yaw:0,pitch:8,zoom:1.15,tx:0,ty:0},
+  taihe:{yaw:-38,pitch:16,zoom:1.5,tx:20,ty:-20},
+  jiao:{yaw:-62,pitch:10,zoom:1.55,tx:0,ty:0},
+  top:{yaw:0,pitch:74,zoom:.8,tx:0,ty:40},
+};
+let worldTranslate={x:0,y:40,z:0}, targetTranslate={x:0,y:0,z:0};
+
+function update(){
+  scene.style.transform=`translate3d(${worldTranslate.x}px,${worldTranslate.y}px,${worldTranslate.z}px) rotateX(${pitch}deg) rotateY(${yaw}deg) scale(${zoom})`;
+  document.getElementById('needle').style.transform=`translateX(-50%) rotate(${(-yaw)}deg)`;
+  document.getElementById('hYaw').textContent=Math.round(((-yaw)%360+360)%360)+'°';
+  document.getElementById('hPitch').textContent=Math.round(pitch)+'°';
+  document.getElementById('hZoom').textContent=zoom.toFixed(2)+'×';
+}
+function loop(){
+  if(auto && Date.now()-lastAct>1600){ targetYaw += .12; }
+  yaw += (targetYaw-yaw)*.09;
+  pitch += (targetPitch-pitch)*.12;
+  zoom += (targetZoom-zoom)*.1;
+  worldTranslate.x += (targetTranslate.x-worldTranslate.x)*.1;
+  worldTranslate.y += (targetTranslate.y-worldTranslate.y)*.1;
+  worldTranslate.z += (targetTranslate.z-worldTranslate.z)*.1;
+  update();
+  requestAnimationFrame(loop);
+}
+update(); loop();
+
+// 拖拽
+let drag=false,px0,py0;
+addEventListener('pointerdown',e=>{
+  if(e.target.closest('.panel,.btn')) return;
+  drag=true;document.body.classList.add('grabbing');
+  scene.classList.add('drag');
+  px0=e.clientX;py0=e.clientY;auto=false;lastAct=Date.now();
+});
+addEventListener('pointermove',e=>{
+  if(!drag)return;
+  targetYaw += (e.clientX-px0)*.35;
+  targetPitch = Math.max(2,Math.min(85,targetPitch-(e.clientY-py0)*.25));
+  px0=e.clientX;py0=e.clientY;lastAct=Date.now();
+});
+addEventListener('pointerup',()=>{drag=false;document.body.classList.remove('grabbing');
+  setTimeout(()=>scene.classList.remove('drag'),0);});
+addEventListener('wheel',e=>{
+  targetZoom=Math.max(.4,Math.min(2.6,targetZoom-(e.deltaY>0?.1:-.1)));
+  auto=false;lastAct=Date.now();
+},{passive:true});
+// 触摸缩放
+let pdist=0;
+addEventListener('touchmove',e=>{if(e.touches.length==2){
+  const dx=e.touches[0].clientX-e.touches[1].clientX,dy=e.touches[0].clientY-e.touches[1].clientY;
+  const d=Math.hypot(dx,dy);if(pdist)targetZoom=Math.max(.4,Math.min(2.6,targetZoom+(d-pdist)*.004));
+  pdist=d;auto=false;}},{passive:true});
+addEventListener('touchend',()=>pdist=0);
+
+// 视角按钮
+document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>{
+  const v=VIEWS[b.dataset.view];
+  targetYaw=v.yaw;targetPitch=v.pitch;targetZoom=v.zoom;
+  targetTranslate={x:v.tx,y:v.ty,z:0};auto=false;lastAct=Date.now();
+});
+document.getElementById('bReset').onclick=()=>{targetYaw=-28;targetPitch=22;targetZoom=1;
+  targetTranslate={x:0,y:40,z:0};auto=false;};
+document.getElementById('bTour').onclick=function(){auto=!auto;this.classList.toggle('on',auto);lastAct=Date.now();
+  if(auto)targetTranslate={x:0,y:40,z:0};};
+// 光照切换
+const lights=[['bDay','day',''],['bDusk','dusk',''],['bNight','night','night']];
+function setMode(mode){
+  document.querySelectorAll('#bDay,#bDusk,#bNight').forEach(b=>b.classList.remove('on'));
+  const map={bDay:'day',bDusk:'dusk',bNight:'night'};
+  document.getElementById('b'+mode.charAt(0).toUpperCase()+mode.slice(1)).classList.add('on');
+  document.body.classList.toggle('night',mode==='night');
+  document.body.classList.toggle('dusk',mode==='dusk');
+  const sun=document.getElementById('sun');
+  if(mode==='day'){sun.style.top='14%';sun.style.right='16%';sun.style.filter='blur(1px)';
+    document.documentElement.style.setProperty('--sky1','#8ec5e8');
+    document.documentElement.style.setProperty('--sky2','#d8ecf7');}
+  if(mode==='dusk'){sun.style.top='46%';sun.style.right='12%';
+    document.documentElement.style.setProperty('--sky1','#4a6a94');
+    document.documentElement.style.setProperty('--sky2','#f2a65a');
+    sun.style.background='radial-gradient(circle,#fff0c8,#ff9d3d 40%,rgba(255,90,40,.4) 70%,transparent 75%)';}
+  if(mode==='night'){sun.style.filter='blur(1px)';}
+}
+document.getElementById('bDay').onclick=()=>setMode('day');
+document.getElementById('bDusk').onclick=()=>setMode('dusk');
+document.getElementById('bNight').onclick=()=>setMode('night');
+addEventListener('keydown',e=>{
+  if(e.code==='Space'){e.preventDefault();document.getElementById('bTour').click();}
+});
+
+// 开场提示
+const hint=document.getElementById('hint');
+setTimeout(()=>hint.classList.add('show'),400);
+setTimeout(()=>hint.classList.remove('show'),6000);
+// 入场：从中轴俯瞰缓入
+targetZoom=.7;targetPitch=34;targetYaw=10;zoom=.4;
+setTimeout(()=>{targetZoom=1;targetPitch=22;targetYaw=-28;targetTranslate={x:0,y:40,z:0};},100);
+</script>
+</body>
+</html>

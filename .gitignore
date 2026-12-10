@@ -21,6 +21,8 @@ dist
 dist-ssr
 *.local
 
+
+
 # Session temp (screenshots, probes)
 .dsh-tmp/
 

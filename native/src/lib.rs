@@ -1,6 +1,7 @@
 //! ResearchToolset · Native Shell 壳：根组件、侧栏导航与页面装配。
 
 use nsh_base::{button, theme};
+use nsh_core::desktop::{TitleBarOptions, TitleBarStyle, WindowAttributes};
 use nsh_core::element::desktop::window as app_window;
 use nsh_core::prelude::*;
 
@@ -163,6 +164,91 @@ fn sidebar(page: Signal<PageId>, collapsed: Signal<bool>) -> View {
         )
 }
 
+/// 自绘标题条（批次 I · 用户点名把返回放标题栏）：系统标题栏改 `Hidden` 后由 app 铺顶条；
+/// 系统最小化/最大化/关闭按钮仍在右上，右侧让位按 `title_bar()` 反应式读数。
+/// 拖动 = 绝对定位底版 `window_drag(true)`；按钮与文字浮在其后（兄弟序盖其上），点击不被拖拽吞。
+fn title_strip() -> AnyElement {
+    view()
+        .relative()
+        .flex_row()
+        .items_center()
+        .h(px(36.0))
+        .flex_shrink(0.0)
+        .bg(move || app_bg())
+        .border_b(px(1.0))
+        .border_color(move || side_border())
+        .child(
+            view()
+                .absolute()
+                .left(px(0.0))
+                .top(px(0.0))
+                .w_full()
+                .h_full()
+                .window_drag(true),
+        )
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(8.0))
+                .pl(px(8.0))
+                .child(back_chip())
+                .child(
+                    text(WINDOW_TITLE)
+                        .text_size(px(13.0))
+                        .text_color(move || side_text()),
+                ),
+        )
+        .child(view().flex_1())
+        .child(dynamic(|| {
+            // 系统按钮区（Hidden 态由平台上报）：留宽 + 8pt 缝。
+            let right = nsh_core::element::desktop::title_bar().right.0 + 8.0;
+            view().w(px(right)).flex_shrink(0.0).into_element()
+        }))
+        .into_element()
+}
+
+/// 标题条上的返回芯片：弹全局导航栈；历史深度 < 2 灰禁（28×28，圆角 6，同导航项 hover 皮）。
+fn back_chip() -> AnyElement {
+    let enabled = move || state::nav_depth().is_some_and(|d| d.get() >= 2);
+    let ink = move || {
+        if enabled() {
+            side_text()
+        } else {
+            side_text().opacity(0.35)
+        }
+    };
+    view()
+        .w(px(28.0))
+        .h(px(28.0))
+        .flex_shrink(0.0)
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .rounded(px(6.0))
+        .bg(AdaptiveColor::TRANSPARENT)
+        .hover(|s| s.bg(move || side_hover()))
+        .active(|s| s.opacity(crate::ui::PRESS_OPACITY))
+        .tooltip(crate::ui::tip(text("返回上一个界面").text_size(px(NAV_FONT))))
+        .on_press(move || {
+            if enabled() {
+                state::nav_back();
+            }
+        })
+        .child(text("←").text_size(px(15.0)).text_color(ink))
+        .into_element()
+}
+
+/// 标题栏属性：Hidden + 36pt 高（系统按钮在其中垂直居中）；`window()` 元素 `.attributes` 下发。
+fn hidden_title_bar() -> WindowAttributes {
+    let mut attrs = WindowAttributes::default();
+    let mut tb = TitleBarOptions::default();
+    tb.style = TitleBarStyle::Hidden;
+    tb.height = Some(px(36.0));
+    attrs.title_bar = Some(tb);
+    attrs
+}
+
 /// 一条导航项（旧 `.nav-item`：图标 + 标签，选中=淡蓝底+蓝字+左 3px 竖条）。
 fn nav_item(page: Signal<PageId>, collapsed: bool, item: PageId) -> View {
     let selected = move || page.get() == item;
@@ -179,7 +265,10 @@ fn nav_item(page: Signal<PageId>, collapsed: bool, item: PageId) -> View {
         .hover(|s| {
             s.bg(move || if selected() { side_selected() } else { side_hover() })
         })
-        .on_press(move || page.set(item))
+        .on_press(move || {
+            state::nav_push(state::NavFrame::Page(item));
+            page.set(item);
+        })
         .child(icons::icon(
             nav_icon_key(item),
             NAV_ICON,
@@ -429,13 +518,21 @@ pub fn App() -> impl IntoElement {
     let page = ctx.page;
     let error = ctx.error;
     let collapsed = sidebar_collapsed;
+    // 批次 I：全局导航历史播初始帧（侧栏「返回」据此判可用）。
+    state::nav_init(page, page.get_untracked());
 
     let content = move || match state::db_error() {
-        Some(message) => db_error_page(message.into()).into_element(),
+        Some(message) => view()
+            .flex_1()
+            .bg(move || app_bg())
+            .child(title_strip())
+            .child(db_error_page(message.into()))
+            .into_element(),
         None => view()
             .flex_1()
             .bg(move || app_bg())
             .text_color(move || side_text())
+            .child(title_strip())
             .child(error_banner(error))
             .child(
                 view()
@@ -450,6 +547,7 @@ pub fn App() -> impl IntoElement {
     app_window()
         .id("main")
         .title(WINDOW_TITLE)
+        .attributes(hidden_title_bar())
         .default_size(nsh_core::geometry::Size::new(px(WINDOW_W), px(WINDOW_H)))
         .content(content)
 }

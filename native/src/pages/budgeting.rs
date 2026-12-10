@@ -211,8 +211,9 @@ fn plan_total(plan: &PlanNode) -> f64 {
     plan.categories.iter().map(cat_amount).sum()
 }
 
+// 批次 J · P0：私有副本上提，转调公共件（实现见 ui.rs / state.rs）。
 fn stamp() -> String {
-    chrono::Local::now().format("%Y%m%d_%H%M%S").to_string()
+    crate::ui::export_stamp()
 }
 
 fn is_std_category(label: &str) -> bool {
@@ -1386,7 +1387,7 @@ fn placeholder_card(msg: impl Into<SharedString>, red: bool) -> AnyElement {
                 .text_size(px(12.0))
                 .text_color(move || {
                     if red {
-                        AdaptiveColor::rgb(0xC62828, 0xC62828)
+                        AdaptiveColor::rgb(crate::ui::ERROR_FG, crate::ui::ERROR_FG)
                     } else {
                         theme().muted_foreground
                     }

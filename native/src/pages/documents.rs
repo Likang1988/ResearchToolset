@@ -13,7 +13,6 @@
 
 use std::path::{Path, PathBuf};
 
-use chrono::Local;
 use nsh_base::{alert_dialog, input, select, theme, SelectEntry, SelectItem};
 use nsh_core::file_dialog::{FileFilter, OpenDialog, SaveDialog};
 use nsh_core::prelude::*;
@@ -30,18 +29,10 @@ use crate::ui;
 // ───────────────────── 内联小组合 helper（同构三页各留一份） ─────────────────────
 
 /// 数据为空时日期筛选的兜底起点（对齐 src/dateDefaults.ts；本页无日期筛选，留同构）。
-#[allow(dead_code)]
-const EMPTY_RANGE_START: &str = "2020-01-01";
-
-/// 今天（YYYY-MM-DD）。
-#[allow(dead_code)]
-fn today_str() -> String {
-    Local::now().format("%Y-%m-%d").to_string()
-}
-
 /// 导出文件名时间戳（对齐旧页 YYYYMMDD_HHMMSS）。
+// 批次 J · P0：私有副本上提，转调公共件（实现见 ui.rs / state.rs）。
 fn export_ts() -> String {
-    Local::now().format("%Y%m%d_%H%M%S").to_string()
+    crate::ui::export_stamp()
 }
 
 /// 空串/全空白 → None（表单可选项统一处理）。
@@ -406,8 +397,6 @@ fn upload_attachment(ctx: Ctx, id: i64) {
     });
 }
 
-const MISSING_HINT: &str =
-    "该文档附件文件已被删除（可能为程序外操作）。\n可通过「替换」重新上传附件，或「删除」清理此附件记录。";
 
 /// 附件动作菜单（旧 `.voucher-menu`：条目只有 button，宽度自适应 min-width 110）。
 fn att_menu(ctx: Ctx) -> Vec<AnyElement> {
@@ -446,7 +435,7 @@ fn att_menu(ctx: Ctx) -> Vec<AnyElement> {
                     crate::ui::menu_row(crate::ui::MenuKind::Voucher, "查看", false, move || {
                         o.set(false);
                         if !Path::new(&p).is_file() {
-                            show_alert("附件缺失", MISSING_HINT.to_string());
+                            show_alert("附件缺失", crate::ui::missing_hint("文档"));
                             return;
                         }
                         let p = p.clone();
@@ -467,7 +456,7 @@ fn att_menu(ctx: Ctx) -> Vec<AnyElement> {
                     crate::ui::menu_row(crate::ui::MenuKind::Voucher, "路径", false, move || {
                         o.set(false);
                         if !Path::new(&p).is_file() {
-                            show_alert("附件缺失", MISSING_HINT.to_string());
+                            show_alert("附件缺失", crate::ui::missing_hint("文档"));
                             return;
                         }
                         let dir = Path::new(&p).parent().map(Path::to_path_buf);
@@ -493,7 +482,7 @@ fn att_menu(ctx: Ctx) -> Vec<AnyElement> {
                     crate::ui::menu_row(crate::ui::MenuKind::Voucher, "下载", false, move || {
                         o.set(false);
                         if !Path::new(&p).is_file() {
-                            show_alert("附件缺失", MISSING_HINT.to_string());
+                            show_alert("附件缺失", crate::ui::missing_hint("文档"));
                             return;
                         }
                         let name = Path::new(&p)
@@ -859,15 +848,10 @@ fn attach_cell(row: &DocRow, ctx: Ctx) -> View {
     let id = row.doc.id;
     let has = row.doc.file_path.is_some();
     let missing = row.missing;
-    let label = if !has {
-        "上传附件"
-    } else if missing {
-        "附件缺失"
-    } else {
-        "附件 ▾"
-    };
-    // 旧页 title：无附件=添加附件；缺失=附件文件缺失（点击查看处理）；有=管理附件
-    let tip = if !has {
+    // 批次 I（用户点名统一）：随经费页凭证皮 —— 24×24 📎/＋ 图标芯片，常态灰框、
+    // hover 蓝框 + 8% 淡蓝底、缺失 destructive 红边；原「上传/缺失/附件 ▾」文字义转 tooltip。
+    let glyph = if has { "📎" } else { "＋" };
+    let tip: &'static str = if !has {
         "添加附件"
     } else if missing {
         "附件文件缺失（点击查看处理）"
@@ -878,22 +862,37 @@ fn attach_cell(row: &DocRow, ctx: Ctx) -> View {
         .flex_row()
         .w_full()
         .items_center()
-        .tooltip(crate::ui::tip(text(tip)))
+        .justify_center()
         // 旧 `.voucher-menu` 的锚点 = 按钮矩形左上角。NSH 里 `Button` 组件的事件不带坐标
-        // （press 被它自己吞成 ButtonEvent），所以这格用 **view 手画成 `.file-select-btn` 的皮**
-        // 并在 `PressEvent` 里取页面坐标 —— 视觉上与别页的附件按钮一致。
+        // （press 被它自己吞成 ButtonEvent），所以这格手画并在 `PressEvent` 里取页面坐标。
         .child(
             view()
+                .w(px(24.0))
+                .h(px(24.0))
+                .flex_shrink_0()
                 .flex_row()
                 .items_center()
                 .justify_center()
-                .px_2()
-                .py(px(4.0))
                 .rounded(px(crate::ui::FIELD_RADIUS))
                 .border(px(1.0))
-                .border_color(move || theme().input)
+                .border_color(move || {
+                    if missing {
+                        theme().destructive
+                    } else {
+                        theme().border
+                    }
+                })
+                .bg(move || crate::ui::accent().opacity(0.0))
+                .tooltip(crate::ui::tip(text(tip)))
                 .cursor_pointer()
-                .hover(|s| s.bg(move || crate::ui::hover_bg()))
+                .hover(|s| {
+                    if missing {
+                        s.bg(move || crate::ui::adaptive(0xFDECEA, 0xFDECEA).opacity(0.5))
+                    } else {
+                        s.border_color(move || crate::ui::accent())
+                            .bg(move || crate::ui::accent().opacity(0.08))
+                    }
+                })
                 .active(|s| s.opacity(crate::ui::PRESS_OPACITY))
                 .on_press_down(move |e: &PressEvent| {
                     let ctx = ctx;
@@ -902,8 +901,8 @@ fn attach_cell(row: &DocRow, ctx: Ctx) -> View {
                     ctx.att_open.set(true);
                 })
                 .child(
-                    text(label)
-                        .text_size(px(12.5))
+                    text(glyph)
+                        .text_size(px(14.0))
                         .text_color(move || {
                             if missing {
                                 theme().destructive
@@ -1144,7 +1143,30 @@ fn table_body(ctx: Ctx) -> AnyElement {
                 view()
                     .flex_row()
                     .items_center()
-                    .hover(|s| s.bg(move || crate::ui::hover_bg()))
+                    // 批次 I · 用户定档：四档蓝阶梯 + 整行点选（点行=单选切换；勾选框/全选留多选）。
+                    .cursor_pointer()
+                    .bg(move || {
+                        if checked {
+                            crate::ui::accent().opacity(0.14)
+                        } else {
+                            AdaptiveColor::TRANSPARENT
+                        }
+                    })
+                    .on_press(move || {
+                        let cur = sel_sig.get_untracked();
+                        let only = cur.len() == 1 && cur[0] == id;
+                        sel_sig.set(if only { Vec::new() } else { vec![id] });
+                    })
+                    .active(|s| s.opacity(crate::ui::PRESS_OPACITY))
+                    .hover(|s| {
+                        s.bg(move || {
+                            if checked {
+                                crate::ui::accent().opacity(0.2)
+                            } else {
+                                crate::ui::accent().opacity(0.08)
+                            }
+                        })
+                    })
                     .child(
                         ctx.dcols
                             .flexed(
@@ -1340,8 +1362,15 @@ pub fn Page() -> impl IntoElement {
             let c = ctx.dcols;
             move |_: &PressEvent| c.end_drag()
         })
-        // 附件动作窗
-        .child(att_menu_layer(ctx))
+        // 附件动作窗（批次 I：收起时不占 gap 槽，同经费页处理）
+        .child(
+            view()
+                .absolute()
+                .left(px(0.0))
+                .top(px(0.0))
+                .child(att_menu_layer(ctx))
+                .into_element(),
+        )
         // 新增/编辑表单窗
         .child(form_dialog(ctx))
 }

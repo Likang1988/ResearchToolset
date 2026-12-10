@@ -52,17 +52,13 @@ use crate::ui::{adaptive, btn, btn_str, Kind};
 // ─────────────────────────────────────────────────────────────────────────────
 
 /// 旧 `dateDefaults.ts`：无数据时的日期筛选起点。
-const EMPTY_RANGE_START: &str = "2020-01-01";
+const EMPTY_RANGE_START: &str = crate::ui::EMPTY_RANGE_START;
 /// 旧筛选下拉哨兵项。
 const ALL_TYPE: &str = "全部类型";
 const ALL_STATUS: &str = "全部状态";
 
 /// 警示红（旧 `.hint style color`、`.form-error`、`voucher-btn.missing`）。
-const RED: u32 = 0xC62828;
-/// 旧 `.voucher-btn.missing` 边框。
-const MISS_BORDER: u32 = 0xE0A3A3;
-/// 旧 `.form-info` 底色。
-const INFO_BG: u32 = 0xF0F6FF;
+const RED: u32 = crate::ui::ERROR_FG;
 
 /// 旧 `.page-title`（16px / 600）与 `.expense-filter`（13px）等字号
 /// （按钮字号在 `crate::ui::FS_BTN`，全站唯一皮）。
@@ -77,13 +73,15 @@ const AC_COLS: [f32; 10] = [40.0, 180.0, 80.0, 80.0, 140.0, 110.0, 110.0, 130.0,
 /// 让位列 = 活动名称（本页主文本列，旧 `minWidth:180`）。
 const AC_FILL: usize = 1;
 
+// 批次 J · P0：私有副本上提，转调公共件（实现见 ui.rs / state.rs）。
 fn today_str() -> String {
-    Local::now().format("%Y-%m-%d").to_string()
+    crate::ui::today_str()
 }
 
 /// 旧导出文件名时间戳 `YYYYMMDD_HHMMSS`。
+// 批次 J · P0：私有副本上提，转调公共件（实现见 ui.rs / state.rs）。
 fn stamp() -> String {
-    Local::now().format("%Y%m%d_%H%M%S").to_string()
+    crate::ui::export_stamp()
 }
 
 /// 毫秒时间戳（旧 `Date.now()`，导出附件重名重试用）。
@@ -469,52 +467,15 @@ fn muted(value: impl IntoReactive<SharedString> + 'static, size: f32) -> View {
 
 
 /// 旧 `.form-error`。
+// 批次 J · P0：私有副本上提，转调公共件（实现见 ui.rs / state.rs）。
 fn form_error(text_value: impl Fn() -> String + 'static) -> AnyElement {
-    dynamic(move || {
-        let msg = text_value();
-        if msg.is_empty() {
-            None
-        } else {
-            Some(
-                view()
-                    .px_3()
-                    .py(px(8.0))
-                    .rounded(px(crate::ui::FIELD_RADIUS))
-                    .flex_shrink_0()
-                    .border(px(1.0))
-                    .border_color(adaptive(0xEF9A9A, 0xEF9A9A))
-                    .bg(move || theme().destructive.opacity(0.12))
-                    .child(
-                        text(msg)
-                            .text_size(px(FS_LABEL))
-                            .text_color(adaptive(RED, RED)),
-                    )
-                    .into_element(),
-            )
-        }
-    })
-    .into_element()
+    crate::ui::form_error(text_value)
 }
 
 /// 旧 `.form-info`（编辑回填时的「正在加载活动数据…」）。
+// 批次 J · P0：私有副本上提，转调公共件（实现见 ui.rs / state.rs）。
 fn form_info(shown: impl Fn() -> bool + 'static, msg: &'static str) -> AnyElement {
-    dynamic(move || {
-        if shown() {
-            Some(
-                view()
-                    .px_3()
-                    .py(px(8.0))
-                    .rounded(px(crate::ui::FIELD_RADIUS))
-                    .flex_shrink_0()
-                    .bg(adaptive(INFO_BG, INFO_BG).opacity(0.6))
-                    .child(text(msg).text_size(px(FS_HEAD)).text_color(theme().foreground))
-                    .into_element(),
-            )
-        } else {
-            None
-        }
-    })
-    .into_element()
+    crate::ui::form_info(shown, msg)
 }
 
 /// 旧 `.placeholder-card`。
@@ -662,9 +623,9 @@ impl Ctl {
         });
     }
 
+// 批次 J · P0：私有副本上提，转调公共件（实现见 ui.rs / state.rs）。
     fn read<T>(&self, what: &str, f: impl FnOnce(&Connection) -> Result<T, DbError>) -> Result<T, String> {
-        state::db()
-            .with(|c| f(c).map_err(|e| format!("{what}: {e}")))
+        state::read_db(what, ": ", f)
     }
 
     /// 同上，但闭包自己出中文错误串（用于「先查行再改附件路径」这类组合动作）。
@@ -728,6 +689,17 @@ impl Ctl {
                 v.remove(i);
             }
             None => v.push(id),
+        });
+    }
+
+    /// 行空白处点击 = 单选切换（只选它；再点同一行取消）。多选走勾选框/全选。
+    fn select_only(self, id: i64) {
+        self.picked.update(|v| {
+            let only = v.len() == 1 && v[0] == id;
+            v.clear();
+            if !only {
+                v.push(id);
+            }
         });
     }
 
@@ -1043,10 +1015,16 @@ impl Ctl {
 
     fn att_action(self, row: RowVm, action: &'static str) {
         self.att_menu.set(-1);
+        // 批次 I（未即时刷新）：先重拉再按 id 现取快照，防陈旧路径。
+        self.reload();
+        let Some(row) = self.rows.get_untracked().into_iter().find(|r| r.id == row.id) else {
+            self.info("该活动记录已不存在");
+            return;
+        };
         let path = row.attachment.clone();
         // 只读动作前置检查：文件已被程序外删除
         if path.is_some() && row.missing && matches!(action, "view" | "download" | "open_path") {
-            self.info(MISSING_HINT);
+            self.info(crate::ui::missing_hint("活动"));
             return;
         }
         let ctl = self;
@@ -1202,25 +1180,17 @@ impl Ctl {
     }
 }
 
-const MISSING_HINT: &str =
-    "该活动附件文件已被删除（可能为程序外操作）。\n可通过「替换」重新上传附件，或「删除」清理此附件记录。";
 
 /// 旧 `dateRange`：现有活动开始日期 min/max。
+// 批次 J · P0：私有副本上提，转调公共件（实现见 ui.rs / state.rs）。
 fn date_bounds(rows: &[RowVm]) -> (Option<String>, Option<String>) {
-    let mut min: Option<String> = None;
-    let mut max: Option<String> = None;
-    for r in rows {
+    crate::ui::date_bounds_opt(rows, |r| {
         if r.start_date.is_empty() {
-            continue;
+            None
+        } else {
+            Some(r.start_date.as_str())
         }
-        if min.as_deref().is_none_or(|m| r.start_date.as_str() < m) {
-            min = Some(r.start_date.clone());
-        }
-        if max.as_deref().is_none_or(|m| r.start_date.as_str() > m) {
-            max = Some(r.start_date.clone());
-        }
-    }
-    (min, max)
+    })
 }
 
 /// 旧 `filteredActivities` 的单条判定。
@@ -1416,8 +1386,8 @@ fn voucher_btn(ctl: Ctl, row: RowVm) -> AnyElement {
         "添加附件"
     };
     view()
-        .w(px(28.0))
-        .h(px(28.0))
+        .w(px(24.0))
+        .h(px(24.0))
         .flex_shrink_0()
         .flex_row()
         .items_center()
@@ -1428,27 +1398,28 @@ fn voucher_btn(ctl: Ctl, row: RowVm) -> AnyElement {
         .border(px(1.0))
         .border_color(move || {
             if missing {
-                adaptive(MISS_BORDER, MISS_BORDER)
+                theme().destructive
             } else if has {
                 crate::ui::accent().opacity(0.4)
             } else {
                 theme().border
             }
         })
-        .bg(move || theme().card)
+        .bg(move || crate::ui::accent().opacity(0.0))
         .hover(|s| {
-            s.bg(move || {
-                if missing {
-                    adaptive(0xFDECEA, 0xFDECEA).opacity(0.5)
-                } else {
-                    crate::ui::hover_bg()
-                }
-            })
+            if missing {
+                s.bg(move || crate::ui::adaptive(0xFDECEA, 0xFDECEA).opacity(0.5))
+            } else {
+                s.border_color(move || crate::ui::accent())
+                    .bg(move || crate::ui::accent().opacity(0.08))
+            }
         })
-        .active(|s| s.opacity(0.85))
+        .active(|s| s.opacity(crate::ui::PRESS_OPACITY))
         .on_press_down({
             let r = row.clone();
             move |e: &PressEvent| {
+                // 批次 I（未即时刷新）：开菜单前重拉列表。
+                ctl.reload();
                 let open = ctl.att_menu.get_untracked() == r.id;
                 ctl.att_xy.set((e.page_position.x.0, e.page_position.y.0));
                 ctl.att_menu.set(if open { -1 } else { r.id });
@@ -1592,7 +1563,25 @@ fn data_row(ctl: Ctl, r: RowVm) -> AnyElement {
         ],
         32.0,
     )
-    .hover(|s| s.bg(move || crate::ui::hover_bg()))
+    // 状态阶梯（批次 I · 用户定档）：常态透明 → 悬停淡蓝 8% → 选中 14% → 选中+悬停 20%。
+    .cursor_pointer()
+    .bg(move || {
+        if ctl.picked.get().iter().any(|p| *p == id) {
+            crate::ui::accent().opacity(0.14)
+        } else {
+            AdaptiveColor::TRANSPARENT
+        }
+    })
+    .on_press(move || ctl.select_only(id))
+    .hover(|s| {
+        s.bg(move || {
+            if ctl.picked.get().iter().any(|p| *p == id) {
+                crate::ui::accent().opacity(0.2)
+            } else {
+                crate::ui::accent().opacity(0.08)
+            }
+        })
+    })
     .into_element()
 }
 
@@ -1990,7 +1979,13 @@ pub fn Page() -> impl IntoElement {
             move || ctl.form.get().is_some(),
             move || form_dialog(ctl),
         ))
-        .child(att_menu_layer(ctl))
+        .child(
+            view()
+                .absolute()
+                .left(px(0.0))
+                .top(px(0.0))
+                .child(att_menu_layer(ctl)),
+        )
         .on_mouse_move({
             let c = ctl.acols;
             move |e: &MouseEvent| c.move_to(e.page_position.x.0)

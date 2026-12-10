@@ -796,20 +796,9 @@ fn dialog_frame(
 }
 
 /// 旧 `.close-btn`：透明底 × 按钮。
+// 批次 J · P0：私有副本上提，转调公共件（实现见 ui.rs / state.rs）。
 fn close_x(on: impl Fn() + 'static) -> AnyElement {
-    button()
-        .px_1()
-        .flex_row()
-        .items_center()
-        .cursor_pointer()
-        .hover(|s| s.bg(move || crate::ui::hover_bg()))
-        .on_press(move || on())
-        .child(
-            text("×")
-                .text_size(px(20.0))
-                .text_color(move || theme().muted_foreground),
-        )
-        .into_element()
+    crate::ui::close_x(on)
 }
 
 /// 页脚版本行：不展开「软件简介」卡片也能看见版本号（12px 次级字色，居中于卡片列宽内）。

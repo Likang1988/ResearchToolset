@@ -48,8 +48,6 @@ const CATS: [BudgetCategory; 10] = BudgetCategory::ALL;
 /// 类别下拉「全部」项文案（旧 ExpenseManagementPage filterCategory 默认值）。
 const FILTER_ALL: &str = "全部";
 
-/// 日期筛选兜底起点（旧 EMPTY_RANGE_START）。
-const RANGE_START_FALLBACK: &str = "2020-01-01";
 
 // 预算树列模板见 TREE_COLS；支出表主表列模板见 X_COLS。
 // 下面的 X_* 只剩弹窗内小表（科目支出明细 / 批量导入预览）的分列宽度。
@@ -281,25 +279,9 @@ struct ExportForm {
 // ─────────────────────────────────────────────────────────────────────────────
 
 /// 旧 fmt：zh-CN 千分位 + 固定 2 位小数。
+// 批次 J · P0：私有副本上提，转调公共件（实现见 ui.rs / state.rs）。
 fn fmt(v: f64) -> String {
-    let cents = (v * 100.0).round();
-    let neg = cents < 0.0;
-    let cents = cents.abs() as u64;
-    let int_part = cents / 100;
-    let frac = cents % 100;
-    let digits = int_part.to_string();
-    let mut grouped = String::with_capacity(digits.len() + digits.len() / 3);
-    for (i, ch) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
-            grouped.push(',');
-        }
-        grouped.push(ch);
-    }
-    if neg {
-        format!("-{grouped}.{frac:02}")
-    } else {
-        format!("{grouped}.{frac:02}")
-    }
+    crate::ui::fmt_money(v)
 }
 
 /// 旧 pctColor：浅绿(153,255,153) → 浅红(255,153,153) 线性插值，≥100% 恒浅红。
@@ -359,8 +341,9 @@ fn time_key(date: Option<&str>, by_year: bool) -> String {
     }
 }
 
+// 批次 J · P0：私有副本上提，转调公共件（实现见 ui.rs / state.rs）。
 fn today() -> String {
-    chrono::Local::now().format("%Y-%m-%d").to_string()
+    crate::ui::today_str()
 }
 
 fn this_year() -> String {
@@ -368,8 +351,9 @@ fn this_year() -> String {
 }
 
 /// 时间戳（导出附件目录名用）：YYYYMMDD_HHMMSS。
+// 批次 J · P0：私有副本上提，转调公共件（实现见 ui.rs / state.rs）。
 fn stamp() -> String {
-    chrono::Local::now().format("%Y%m%d_%H%M%S").to_string()
+    crate::ui::export_stamp()
 }
 
 fn file_name_of(path: &str) -> String {
@@ -468,8 +452,9 @@ fn ordered_amounts(items: &[budget::BudgetItemInput]) -> Vec<String> {
 }
 
 /// 回填进 <input> 的数字文本（无千分位，2 位小数）。
+// 批次 J · P0：私有副本上提，转调公共件（实现见 ui.rs / state.rs）。
 fn fmt_plain(v: f64) -> String {
-    format!("{v:.2}")
+    crate::ui::fmt_money_plain(v)
 }
 
 fn empty_add_form() -> BudgetForm {
@@ -532,18 +517,14 @@ fn expense_input(f: &ExpenseForm, project_id: i64) -> Result<expense::ExpenseInp
 // core 直连（无 IPC）：失败统一弹错误横幅；写成功后 state::refresh()
 // ─────────────────────────────────────────────────────────────────────────────
 
+// 批次 J · P0：私有副本上提，转调公共件（实现见 ui.rs / state.rs）。
 fn read_db<T>(what: &str, f: impl FnOnce(&Connection) -> Result<T, DbError>) -> Result<T, String> {
-    state::db()
-        .with(|c| f(c).map_err(|e| e.to_string()))
-        .map_err(|e| format!("{what}：{e}"))
+    state::read_db(what, "：", f)
 }
 
+// 批次 J · P0：私有副本上提，转调公共件（实现见 ui.rs / state.rs）。
 fn write_db<T>(what: &str, f: impl FnOnce(&Connection) -> Result<T, DbError>) -> Result<T, String> {
-    let out = read_db(what, f);
-    if out.is_ok() {
-        state::refresh();
-    }
-    out
+    state::write_db(what, "：", f)
 }
 
 /// 预算支出记录（含凭证缺失标记）：总预算 = 并所有年度支出按 id 去重；年度 = 该预算支出。
@@ -589,28 +570,9 @@ fn mark_missing(rows: Vec<Expense>) -> Vec<ExpenseVm> {
 }
 
 /// 日期筛选默认范围（旧 dateRange useMemo：最早 ~ 最晚报账日期）。
+// 批次 J · P0：私有副本上提，转调公共件（实现见 ui.rs / state.rs）。
 fn date_bounds(rows: &[ExpenseVm]) -> (String, String) {
-    let mut min = String::new();
-    let mut max = String::new();
-    for e in rows {
-        let Some(d) = e.date.as_deref() else { continue };
-        if d.is_empty() {
-            continue;
-        }
-        if min.is_empty() || d < min.as_str() {
-            min = d.to_string();
-        }
-        if max.is_empty() || d > max.as_str() {
-            max = d.to_string();
-        }
-    }
-    if min.is_empty() {
-        min = RANGE_START_FALLBACK.to_string();
-    }
-    if max.is_empty() {
-        max = today();
-    }
-    (min, max)
+    crate::ui::date_bounds_or_default(rows, |e| e.date.as_deref())
 }
 
 /// 旧 totalBalance / categoryBalances：总预算各类金额 − 各类年度预算累计支出。
@@ -648,7 +610,7 @@ fn balance_of(tree: &TreeVm) -> Option<(f64, Vec<(String, f64)>)> {
 // 按钮皮（Kind / btn / btn_str）全站唯一，见 `crate::ui`（基准＝学术活动页）；本页只转调，不再自绘。
 use crate::ui::{btn, btn_str, Kind};
 
-/// 28×28 / 16×16 图标按钮（转调 `crate::ui::icon_btn`：描边、hover `--accent` 底、active 选中色）。
+/// 图标按钮（转调 `crate::ui::icon_btn`：批次 I 起与凭证按钮同皮 = 透明底、hover 蓝框淡蓝底、active 选中态描边）。
 fn icon_btn(
     size: f32,
     glyph: &'static str,
@@ -750,58 +712,21 @@ fn error_note(prefix: &'static str, message: impl Fn() -> String + 'static) -> A
         .child(
             text(move || format!("{prefix}{}", message()))
                 .text_size(px(13.0))
-                .text_color(AdaptiveColor::rgb(0xC62828, 0xC62828)),
+                .text_color(AdaptiveColor::rgb(crate::ui::ERROR_FG, crate::ui::ERROR_FG)),
         )
         .into_element()
 }
 
 /// 表单内错误条（旧 .form-error）。
+// 批次 J · P0：私有副本上提，转调公共件（实现见 ui.rs / state.rs）。
 fn form_error(text_value: impl Fn() -> String + 'static) -> AnyElement {
-    dynamic(move || {
-        let msg = text_value();
-        if msg.is_empty() {
-            None
-        } else {
-            Some(
-                view()
-                    .px_3()
-                    .py(px(6.0))
-                    .rounded(px(crate::ui::FIELD_RADIUS))
-                    .bg(move || theme().destructive.opacity(0.12))
-                    .child(
-                        text(msg)
-                            .text_size(px(12.5))
-                            .text_color(move || theme().destructive),
-                    )
-                    .into_element(),
-            )
-        }
-    })
-    .into_element()
+    crate::ui::form_error(text_value)
 }
 
 /// 表单内蓝底信息条（旧 .form-info）。
+// 批次 J · P0：私有副本上提，转调公共件（实现见 ui.rs / state.rs）。
 fn form_info(shown: impl Fn() -> bool + 'static, msg: &'static str) -> AnyElement {
-    dynamic(move || {
-        if shown() {
-            Some(
-                view()
-                    .px_3()
-                    .py(px(6.0))
-                    .rounded(move || theme().radius)
-                    .bg(move || crate::ui::info_bg())
-                    .child(
-                        text(msg)
-                            .text_size(px(12.0))
-                            .text_color(move || theme().foreground),
-                    )
-                    .into_element(),
-            )
-        } else {
-            None
-        }
-    })
-    .into_element()
+    crate::ui::form_info(shown, msg)
 }
 
 /// 表头单元格（旧 `.data-table thead th`：12px / --text-secondary / **居中** + 列间 1px
@@ -970,8 +895,9 @@ fn modal(
 }
 
 
+// 批次 J · P0：私有副本上提，转调公共件（实现见 ui.rs / state.rs）。
 fn footer_btns(btns: Vec<AnyElement>) -> Vec<AnyElement> {
-    btns
+    crate::ui::footer_btns(btns)
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1587,6 +1513,13 @@ impl Ctl {
 
     /// 旧 setExpenseView：进子页（勾选/筛选复位，日期范围由 reload_sub 一次性回填）。
     fn enter_expense(self, budget_id: i64, year: i64) {
+        // 批次 I：进支出管理子页 = 一个导航帧，入全局历史栈（侧栏返回可退回预算树）。
+        state::nav_push(state::NavFrame::FundExpense { budget: budget_id, year });
+        self.enter_expense_impl(budget_id, year);
+    }
+
+    /// 命令重入口（全局返回重进子页）：不再 push，避免同帧在栈里来回跳。
+    fn enter_expense_impl(self, budget_id: i64, year: i64) {
         self.expense_view.set(Some((budget_id, year)));
         self.picked.set(Vec::new());
         self.f_cat.set(FILTER_ALL.to_string());
@@ -1644,6 +1577,17 @@ impl Ctl {
                 v.remove(i);
             }
             None => v.push(id),
+        });
+    }
+
+    /// 行空白处点击 = 单选切换（只选它；再点同一行取消）。多选走勾选框/全选。
+    fn select_only(self, id: i64) {
+        self.picked.update(|v| {
+            let only = v.len() == 1 && v[0] == id;
+            v.clear();
+            if !only {
+                v.push(id);
+            }
         });
     }
 
@@ -2021,8 +1965,18 @@ pub fn Page() -> impl IntoElement {
         ))
         .child(dynamic(move || page_body(ctl)))
         .child(dialog_layer(ctl))
-        .child(voucher_menu_layer(ctl))
-        .child(export_menu_layer(ctl))
+        // 批次 I（用户报：统计表离底边太远）：两支菜单层收起时仍是 gap=12 列里的空槽，
+        // 各白吃 12pt ⇒ 离底多出的空隙 = 死 gap。改挂进 absolute 零尺寸壳：离流后 gap 不计。
+        .child(
+            view()
+                .absolute()
+                .left(px(0.0))
+                .top(px(0.0))
+                .child(nav_cmd_hook(ctl))
+                .child(voucher_menu_layer(ctl))
+                .child(export_menu_layer(ctl))
+                .into_element(),
+        )
         // 批次 E：文件拖放的监听**不挂这里**——NSH 的拖放命中以 Modal 为界，弹窗开着时
         // 挂页根的监听选不到（实测🚫）。见 `modal_files` / `ui::dialog_shell_files`。
         .into_element()
@@ -2061,7 +2015,7 @@ fn placeholder_card(msg: impl Into<SharedString>, red: bool) -> AnyElement {
                 .text_size(px(13.5))
                 .text_color(move || {
                     if red {
-                        AdaptiveColor::rgb(0xC62828, 0xC62828)
+                        AdaptiveColor::rgb(crate::ui::ERROR_FG, crate::ui::ERROR_FG)
                     } else {
                         theme().muted_foreground
                     }
@@ -2328,10 +2282,12 @@ fn tree_parent_row(ctl: Ctl, node: NodeVm, is_total: bool, label: String) -> Any
             )
             .cursor_pointer()
             // 旧 `tr.row-selected td{--row-selected-bg}` > `tr.tree-total td{--total-row-bg}` > `tr.tree-parent td{--header-bg}`
+            // 四档适配（批次 I · 用户点名）：层底色（总额/年度底 = 复刻色）不动，
+            // 选中改 14%、悬停 8%、选中+悬停 20%（旧 hover 一律刷灰会把选中洗掉）。
             .bg(move || {
                 let selected = ctl.node.get().map(|n| n.id).unwrap_or(-1) == id;
                 if selected {
-                    crate::ui::row_selected()
+                    crate::ui::accent().opacity(0.14)
                 } else if is_total {
                     crate::ui::total_row_bg()
                 } else {
@@ -2341,7 +2297,15 @@ fn tree_parent_row(ctl: Ctl, node: NodeVm, is_total: bool, label: String) -> Any
             .border_t(px(1.0))
             .border_b(px(1.0))
             .border_color(move || theme().border)
-            .hover(|s| s.bg(move || crate::ui::hover_bg()))
+            .hover(|s| {
+                s.bg(move || {
+                    if ctl.node.get().map(|n| n.id).unwrap_or(-1) == id {
+                        crate::ui::accent().opacity(0.2)
+                    } else {
+                        crate::ui::accent().opacity(0.08)
+                    }
+                })
+            })
             .active(|s| s.opacity(crate::ui::PRESS_OPACITY))
             .on_press(move || ctl.select_node(id)),
         )
@@ -2438,7 +2402,7 @@ fn tree_children(ctl: Ctl, node: NodeVm) -> Vec<AnyElement> {
             )
             .tooltip(crate::ui::tip(text("点击查看该科目支出明细")))
             .cursor_pointer()
-            .hover(|s| s.bg(move || crate::ui::hover_bg()))
+            .hover(|s| s.bg(move || crate::ui::accent().opacity(0.08)))
             .on_press(move || {
                 ctl.show_category(node_for_click.clone(), item_for_click.clone())
             })
@@ -2466,6 +2430,9 @@ fn pie_card(ctl: Ctl) -> AnyElement {
                 .absolute()
                 .top(px(8.0))
                 .left(px(8.0))
+                // 批次 I 修：后绘的图表/标题层压在按钮下半部上，点击被上层吞 ⇒ 只有上半能点。
+                // 绝对定位行抬 z_index，命中测试归位。
+                .z_index(10)
                 .flex_row()
                 .items_center()
                 .gap_1()
@@ -2775,7 +2742,7 @@ fn sub_label(text_value: &'static str) -> AnyElement {
         .into_element()
 }
 
-/// 旧 .expense-toolbar：返回按钮 + 标题 + 添加/编辑/删除支出。
+/// 旧 .expense-toolbar 去返回按钮（批次 I：返回统一走侧栏「返回」）：标题 + 添加/编辑/删除支出。
 fn sub_toolbar(ctl: Ctl, title: String) -> AnyElement {
     view()
         .flex_row()
@@ -2783,12 +2750,6 @@ fn sub_toolbar(ctl: Ctl, title: String) -> AnyElement {
         .flex_wrap()
         .gap_2()
         .flex_shrink_0()
-        .child(btn_str(
-            "← 返回预算树",
-            Kind::Normal,
-            || false,
-            move || ctl.back_from_expense(),
-        ))
         .child(
             text(title)
                 .text_size(px(16.0))
@@ -3120,7 +3081,28 @@ fn sub_row(ctl: Ctl, e: ExpenseVm) -> AnyElement {
         ],
         crate::ui::ROW_MIN_H,
     )
-    .hover(|s| s.bg(move || crate::ui::hover_bg()))
+    // 批次 I（用户点名）：整行即勾选热区（旧 React 版整行 onClick + 交互格 stopPropagation；
+    // NSH 命中取最上层，勾选格/凭证按钮自-handling 天然不被行事件双触）。选中行淡蓝底。
+    .cursor_pointer()
+    // 状态阶梯（批次 I · 用户定档）：常态透明 → 悬停淡蓝 8%（同按钮 hover 一档）
+    // → 选中 14% → 选中+悬停 20%。四档同族蓝递增，选中态永不被悬停“洗白”。
+    .bg(move || {
+        if ctl.picked.get().iter().any(|p| *p == id) {
+            crate::ui::accent().opacity(0.14)
+        } else {
+            AdaptiveColor::TRANSPARENT
+        }
+    })
+    .on_press(move || ctl.select_only(id))
+    .hover(|s| {
+        s.bg(move || {
+            if ctl.picked.get().iter().any(|p| *p == id) {
+                crate::ui::accent().opacity(0.2)
+            } else {
+                crate::ui::accent().opacity(0.08)
+            }
+        })
+    })
     .into_element()
 }
 
@@ -3155,9 +3137,9 @@ fn voucher_btn(ctl: Ctl, vm: ExpenseVm, missing: bool) -> AnyElement {
         .justify_center()
         .rounded(px(crate::ui::FIELD_RADIUS))
         .border(px(1.0))
-        // 批次 G（用户点名）：图标不再是一颗裸字符 —— 常显 1px 边框 + 四档状态：
-        // 无附件 = 中性边框；有附件 = accent 边 + 6% 蓝底；文件缺失 = 红边；文件正拖到上面
-        // = accent 边 + 12% 蓝底（比常态重一档，看得分出「现在松手就行」）。
+        // 批次 H（用户点名，四档重排）：常态（有无附件皆同）= 中性灰框；鼠标悬停 = accent
+        // 蓝框 + 8% 淡蓝底；文件缺失 = 红边（悬停淡红提示）；文件正拖到上面 = accent 边 +
+        // 12% 蓝底（重档，看得分出「现在松手就行」）。
         // 旧 `.voucher-btn` 只有字号 14 与手型，无边框无底色 = 有意偏差；边框走 border-box，
         // 24×24 不变 ⇒ 列宽与行高零位移。
         .border_color(move || {
@@ -3165,8 +3147,6 @@ fn voucher_btn(ctl: Ctl, vm: ExpenseVm, missing: bool) -> AnyElement {
                 crate::ui::accent()
             } else if missing {
                 theme().destructive
-            } else if has_voucher {
-                crate::ui::accent()
             } else {
                 theme().border
             }
@@ -3174,18 +3154,26 @@ fn voucher_btn(ctl: Ctl, vm: ExpenseVm, missing: bool) -> AnyElement {
         .bg(move || {
             if ctl.voucher_drop.get() == id {
                 crate::ui::accent().opacity(0.12)
-            } else if has_voucher {
-                crate::ui::accent().opacity(0.06)
             } else {
                 crate::ui::accent().opacity(0.0)
             }
         })
         .tooltip(crate::ui::tip(text(title)))
         .cursor_pointer()
-        .hover(|s| s.bg(move || crate::ui::hover_bg()))
+        .hover(|s| {
+            if missing {
+                s.bg(move || crate::ui::adaptive(0xFDECEA, 0xFDECEA).opacity(0.5))
+            } else {
+                // ＋（无附件）hover 与 📎 同款皮肤（批次 H 用户补要求）。
+                s.border_color(move || crate::ui::accent())
+                    .bg(move || crate::ui::accent().opacity(0.08))
+            }
+        })
         .active(|s| s.opacity(crate::ui::PRESS_OPACITY))
         .on_press_down(move |ev: &PressEvent| {
             if has_voucher {
+                // 批次 I（未即时刷新）：开菜单前重拉本表，菜单拿到的行快照与库同步。
+                ctl.reload_sub();
                 let open = ctl.voucher_menu.get_untracked() == id;
                 ctl.voucher_xy.set((ev.page_position.x.0, ev.page_position.y.0));
                 ctl.voucher_menu.set(if open { -1 } else { id });
@@ -3276,6 +3264,31 @@ fn voucher_item(
     })
 }
 
+/// 全局返回命令钩子（批次 I）：tick 变动时按 arg 进/退支出子页。
+/// 挂在页根离流壳里（零尺寸不占 gap）；只在状态不同步时动作，防自激。
+fn nav_cmd_hook(ctl: Ctl) -> AnyElement {
+    dynamic(move || {
+        let Some((tick, arg)) = state::nav_fund_cmd() else {
+            return view().into_element();
+        };
+        let _ = tick.get();
+        match arg.get_untracked() {
+            Some((b, y)) => {
+                if ctl.expense_view.get_untracked() != Some((b, y)) {
+                    ctl.enter_expense_impl(b, y);
+                }
+            }
+            None => {
+                if ctl.expense_view.get_untracked().is_some() {
+                    ctl.back_from_expense();
+                }
+            }
+        }
+        view().into_element()
+    })
+    .into_element()
+}
+
 /// 旧底部统计表：分类统计 × 10 科目 + 合计（预算 / 支出，均万元）。
 fn sub_stats(ctl: Ctl) -> AnyElement {
     let budget_id = ctl
@@ -3319,26 +3332,28 @@ fn sub_stats(ctl: Ctl) -> AnyElement {
                     .map(|(_, v)| *v)
                     .unwrap_or(0.0)
             };
+            // 批次 I（用户报：合计右侧大片空白）：科目列与合计列由死宽改弹性（min-w 兜底），
+            // 三行同构 ⇒ 列列对齐，统计表随框宽铺满。
             let head: Vec<AnyElement> = std::iter::once(
-                stat_cell("分类统计", 100.0, false, true, true).into_element(),
+                stat_cell("分类统计", 100.0, false, true, true, false).into_element(),
             )
-            .chain(CATS.iter().map(|c| stat_cell(c.label(), 88.0, true, false, false).into_element()))
+            .chain(CATS.iter().map(|c| stat_cell(c.label(), 88.0, true, false, false, true).into_element()))
             .chain(std::iter::once(
-                stat_cell("合计", 104.0, true, false, false).into_element(),
+                stat_cell("合计", 104.0, true, false, false, true).into_element(),
             ))
             .collect();
             let mut budget_cells: Vec<AnyElement> = vec![
-                stat_cell("预算(万元)", 100.0, false, true, true).into_element()
+                stat_cell("预算(万元)", 100.0, false, true, true, false).into_element()
             ];
             let mut spent_cells: Vec<AnyElement> = vec![
-                stat_cell("支出(万元)", 100.0, false, true, true).into_element()
+                stat_cell("支出(万元)", 100.0, false, true, true, false).into_element()
             ];
             for c in CATS.iter() {
-                budget_cells.push(stat_cell(fmt(budget_of(c.label())), 88.0, true, false, false).into_element());
-                spent_cells.push(stat_cell(fmt(spent_of(c.label())), 88.0, true, false, false).into_element());
+                budget_cells.push(stat_cell(fmt(budget_of(c.label())), 88.0, true, false, false, true).into_element());
+                spent_cells.push(stat_cell(fmt(spent_of(c.label())), 88.0, true, false, false, true).into_element());
             }
-            budget_cells.push(stat_cell(fmt(node.map(|n| n.total).unwrap_or(0.0)), 104.0, true, false, false).into_element());
-            spent_cells.push(stat_cell(fmt(total_spent), 104.0, true, false, false).into_element());
+            budget_cells.push(stat_cell(fmt(node.map(|n| n.total).unwrap_or(0.0)), 104.0, true, false, false, true).into_element());
+            spent_cells.push(stat_cell(fmt(total_spent), 104.0, true, false, false, true).into_element());
             vec![
                 row_band(head, 26.0)
                     .bg(move || crate::ui::head_bg())
@@ -3358,18 +3373,24 @@ fn stat_cell(
     width: f32,
     right: bool,
     bold: bool,
-    head: bool,
+    _head: bool,
+    expand: bool,
 ) -> View {
-    let mut v = view()
-        .w(px(width))
-        .flex_shrink_0()
-        .flex_row()
+    // expand 列（科目/合计）：flex_1 + 48 小下限。上一轮 min 用了 88/104 死宽兜底，
+    // 窗口一窄列就顶在最小宽上被外框裁掉（用户报）；改小下限后窄窗等比压缩、全列都在，
+    // 单元格文本本来 `truncate()`，极窄时出省略号而不是裁表。
+    let v = if expand {
+        view().flex_1().min_w(px(48.0))
+    } else {
+        view().w(px(width)).flex_shrink_0()
+    }
+    .flex_row()
         .items_center()
         .px_2()
         .when(right, |v| v.justify_end());
-    if head {
-        v = v.bg(move || theme().muted);
-    }
+    // 批次 I 续（用户报：分类统计格底色和同行其它格不一样）：旧 `.stats-table th` 整行统一
+    // `--header-bg`（= 表带 `head_bg()`），首格没有单独色 —— 此前给 head 格另铺 `--muted` 是多写的。
+    // 去掉后整行由表带 `bg(head_bg())` 一处着色。
     v.child(
         text(value)
             .truncate()
@@ -3524,6 +3545,13 @@ impl Ctl {
     }
 
     fn voucher_action(self, e: ExpenseVm, action: &str) {
+        // 批次 I（用户报：替换后点查看仍报错，返回重进才好）：菜单动作带着建菜单时的行快照
+        // 执行，同一行刚被替换/删除过快照即过期 ⇒ 先回库重拉该行，再按最新值分派。
+        self.reload_sub();
+        let Some(e) = self.sub_rows.get_untracked().into_iter().find(|r| r.id == e.id) else {
+            self.info("该支出记录已不存在");
+            return;
+        };
         let path = e.voucher.clone();
         let missing = e.missing;
         match action {

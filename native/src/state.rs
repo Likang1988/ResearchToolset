@@ -19,13 +19,36 @@ pub struct DbState {
     root: PathBuf,
 }
 
+/// 词法清洗 `.`/`..` 段（不触盘）。调试态默认路径 = `CARGO_MANIFEST_DIR\..\database\…`，
+/// 原样留着 `..` 会连锁污染附件根：库里的凭证绝对路径带 `..` 后，文件 API（exists/copy）
+/// 都能解析、唯独 ShellExecute（查看/打开所在目录）不认 ⇒「系统找不到指定的文件」
+/// （批次 I 用户实报：替换附件后无法查看的根因；发布态 exe 旁路径本就干净，属调试态独坑）。
+fn normalize_lexical(path: &Path) -> PathBuf {
+    use std::path::Component;
+    let mut out = PathBuf::new();
+    for c in path.components() {
+        match c {
+            Component::Prefix(p) => out.push(p.as_os_str()),
+            Component::RootDir => out.push(std::path::MAIN_SEPARATOR_STR),
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            Component::Normal(name) => out.push(name),
+        }
+    }
+    out
+}
+
 /// 默认数据库路径：`database/database.db`（源码模式在项目根，发布模式在 exe 旁）。
 fn resolve_default_db_path() -> PathBuf {
     if cfg!(debug_assertions) {
-        return PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("..")
-            .join("database")
-            .join("database.db");
+        return normalize_lexical(
+            &PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("..")
+                .join("database")
+                .join("database.db"),
+        );
     }
     std::env::current_exe()
         .ok()
@@ -59,7 +82,7 @@ fn open_and_init(path: &Path) -> Result<Connection, String> {
 impl DbState {
     fn bootstrap() -> Result<Self, String> {
         let default_path = resolve_default_db_path();
-        let start = startup_path(&default_path);
+        let start = normalize_lexical(&startup_path(&default_path));
         let root = start
             .parent()
             .and_then(|p| p.parent())
@@ -116,6 +139,8 @@ impl DbState {
 
     /// 切换数据库：先打开并初始化新库，全部成功后才替换连接。
     pub fn switch(&self, path: &Path) -> Result<(), String> {
+        // 归一后进出同一口径：连接、path、last_db.txt 记的都是无 `..` 的绝对路径。
+        let path = &normalize_lexical(path);
         let conn = open_and_init(path)?;
         *self.conn.lock().map_err(|_| "数据库锁毒化".to_string())? = conn;
         *self.path.lock().map_err(|_| "数据库锁毒化".to_string())? = path.to_path_buf();
@@ -225,6 +250,8 @@ pub fn touch() -> u64 {
 
 /// 跳转到某页。
 pub fn goto(page: PageId) {
+    // 批次 I：所有跨页跳转与侧栏点击同权入历史栈（主页卡片快捷进入后可返回）。
+    nav_push(NavFrame::Page(page));
     ctx().page.set(page);
 }
 
@@ -235,6 +262,7 @@ pub fn goto_project(page: PageId, project_id: i64) {
     if matches!(page, PageId::Fund) {
         c.fund_project.set(Some(project_id));
     }
+    nav_push(NavFrame::Page(page));
     c.page.set(page);
 }
 
@@ -246,4 +274,149 @@ pub fn take_pending_project() -> Option<i64> {
         c.pending_project.set(None);
     }
     v
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 全局导航历史（批次 I：侧栏「返回」按钮 · 用户点名）
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// 一个导航帧：侧栏顶层页，或经费页内部的支出管理子页（当前唯一有「层」概念的页面）。
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum NavFrame {
+    Page(PageId),
+    FundExpense { budget: i64, year: i64 },
+    /// 小工具页子视图（0=间接经费计算器，1=树形列表工具）。
+    Tools { tool: u8 },
+}
+
+/// 历史栈，栈顶 = 当前帧；`nav_init` 播初始帧，用户导航 push，`nav_back` pop。
+static NAV_STACK: Mutex<Vec<NavFrame>> = Mutex::new(Vec::new());
+/// 栈深镜像（侧栏返回按钮的可用性据此响应）。
+static NAV_DEPTH: OnceLock<Signal<usize>> = OnceLock::new();
+/// 侧栏页信号（返回时切页用）。
+static NAV_PAGE: OnceLock<Signal<PageId>> = OnceLock::new();
+/// 经费页命令通道：tick 驱动页根钩子；arg=Some → 重进子页、None → 退回预算树。
+static NAV_FUND_TICK: OnceLock<Signal<u64>> = OnceLock::new();
+static NAV_FUND_ARG: OnceLock<Signal<Option<(i64, i64)>>> = OnceLock::new();
+/// 小工具页命令通道（批次 I：工具子视图参与全局返回）。
+static NAV_TOOLS_TICK: OnceLock<Signal<u64>> = OnceLock::new();
+static NAV_TOOLS_ARG: OnceLock<Signal<Option<u8>>> = OnceLock::new();
+
+/// 根组件在反应式上下文里调用一次，播入初始帧。
+pub fn nav_init(page: Signal<PageId>, start: PageId) {
+    let _ = NAV_PAGE.set(page);
+    let _ = NAV_DEPTH.set(signal(1_usize));
+    let _ = NAV_FUND_TICK.set(signal(0_u64));
+    let _ = NAV_FUND_ARG.set(signal(None));
+    let _ = NAV_TOOLS_TICK.set(signal(0_u64));
+    let _ = NAV_TOOLS_ARG.set(signal(None));
+    if let Ok(mut s) = NAV_STACK.lock() {
+        s.clear();
+        s.push(NavFrame::Page(start));
+    }
+}
+
+/// 用户导航入栈（与栈顶同帧吞掉：反复点同一侧栏项不撑栈）。
+pub fn nav_push(frame: NavFrame) {
+    let Some(depth) = NAV_DEPTH.get().copied() else { return };
+    let Ok(mut s) = NAV_STACK.lock() else { return };
+    if s.last() == Some(&frame) {
+        return;
+    }
+    s.push(frame);
+    depth.set(s.len());
+}
+
+/// 返回：弹掉当前帧，回到新栈顶（返回本身不 push）。
+pub fn nav_back() {
+    let Some(depth) = NAV_DEPTH.get().copied() else { return };
+    let Ok(mut s) = NAV_STACK.lock() else { return };
+    if s.len() < 2 {
+        return;
+    }
+    s.pop();
+    depth.set(s.len());
+    let Some(&target) = s.last() else { return };
+    drop(s);
+    let page = NAV_PAGE.get().copied();
+    let tick = NAV_FUND_TICK.get().copied();
+    let arg = NAV_FUND_ARG.get().copied();
+    let tcmd = nav_tools_cmd();
+    match target {
+        NavFrame::Page(p) => {
+            // 回有子层的页的「主页态」：若还停在子视图，命令通道驱动退出。
+            if p == PageId::Fund {
+                if let (Some(t), Some(a)) = (tick, arg) {
+                    a.set(None);
+                    t.set(t.get_untracked() + 1);
+                }
+            }
+            if p == PageId::Tools {
+                if let Some((t, a)) = tcmd {
+                    a.set(None);
+                    t.set(t.get_untracked() + 1);
+                }
+            }
+            if let Some(pg) = page {
+                pg.set(p);
+            }
+        }
+        NavFrame::FundExpense { budget, year } => {
+            if let (Some(pg), Some(t), Some(a)) = (page, tick, arg) {
+                pg.set(PageId::Fund);
+                a.set(Some((budget, year)));
+                t.set(t.get_untracked() + 1);
+            }
+        }
+        NavFrame::Tools { tool } => {
+            if let (Some(pg), Some((t, a))) = (page, tcmd) {
+                pg.set(PageId::Tools);
+                a.set(Some(tool));
+                t.set(t.get_untracked() + 1);
+            }
+        }
+    }
+}
+
+/// 栈深信号（返回按钮可用态据此渲染）。
+pub fn nav_depth() -> Option<Signal<usize>> {
+    NAV_DEPTH.get().copied()
+}
+
+/// 经费页根钩子订阅的命令通道。
+pub fn nav_fund_cmd() -> Option<(Signal<u64>, Signal<Option<(i64, i64)>>)> {
+    Some((*NAV_FUND_TICK.get()?, *NAV_FUND_ARG.get()?))
+}
+
+/// 小工具页根钩子订阅的命令通道。
+pub fn nav_tools_cmd() -> Option<(Signal<u64>, Signal<Option<u8>>)> {
+    Some((*NAV_TOOLS_TICK.get()?, *NAV_TOOLS_ARG.get()?))
+}
+
+// ─────────────────────────── 批次 J · P0：数据库读写统一口（页内私有 read_db/write_db 上提） ───────────────────────────
+
+/// 统一库读：`f` 的业务错误与连接层错误（锁中毒等）一律加 `{what}{sep}` 前缀。
+/// 旧行为差异保留方式＝`sep` 传参（经费页全角「：」/成果·活动页半角「: 」，旧版逐字）。
+pub fn read_db<T>(
+    what: &str,
+    sep: &str,
+    f: impl FnOnce(&rusqlite::Connection) -> Result<T, research_toolset_core::DbError>,
+) -> Result<T, String> {
+    db()
+        .with(|c| f(c).map_err(|e| e.to_string()))
+        .map_err(|e| format!("{what}{sep}{e}"))
+}
+
+/// 统一库写：成功后 bump 全局版本（`refresh`）驱动各页重取。budgeting 页的 `skip_version`
+/// 卫兵路径不走本函数（其注释明示），保持页内特例。
+pub fn write_db<T>(
+    what: &str,
+    sep: &str,
+    f: impl FnOnce(&rusqlite::Connection) -> Result<T, research_toolset_core::DbError>,
+) -> Result<T, String> {
+    let out = read_db(what, sep, f);
+    if out.is_ok() {
+        refresh();
+    }
+    out
 }

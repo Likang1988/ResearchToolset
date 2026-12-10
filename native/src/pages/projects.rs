@@ -83,8 +83,9 @@ const PRJ_FILL: usize = 1;
 
 // ───────────────────────────── 工具函数 ─────────────────────────────
 
+// 批次 J · P0：私有副本上提，转调公共件（实现见 ui.rs / state.rs）。
 fn today_str() -> String {
-    Local::now().format("%Y-%m-%d").to_string()
+    crate::ui::today_str()
 }
 
 fn valid_date(s: &str) -> bool {
@@ -781,10 +782,23 @@ fn row_node(ctl: Ctl, row: ReadSignal<RowVm>) -> AnyElement {
         .w_full()
         .border_b(px(1.0))
         .border_color(move || crate::ui::row_line())
-        .hover(|s| s.bg(move || crate::ui::hover_bg()))
-        .style_when(move || ctl.selected.get() == id, |s| {
-            // 旧 `.data-table tr.selected-row` = `--selected`（10% 蓝），不是 #cfe3f5 实色档
-            s.bg(move || crate::ui::selected_tint())
+        // 四档阶梯（批次 I · 用户定档，全站统一）：透明 → 悬停 8% → 选中 14% → 选中+悬停 20%。
+        .cursor_pointer()
+        .bg(move || {
+            if ctl.selected.get() == id {
+                crate::ui::accent().opacity(0.14)
+            } else {
+                AdaptiveColor::TRANSPARENT
+            }
+        })
+        .hover(|s| {
+            s.bg(move || {
+                if ctl.selected.get() == id {
+                    crate::ui::accent().opacity(0.2)
+                } else {
+                    crate::ui::accent().opacity(0.08)
+                }
+            })
         })
         .active(|s| s.opacity(crate::ui::PRESS_OPACITY))
         .on_press(move || ctl.selected.set(id))

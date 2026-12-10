@@ -117,8 +117,9 @@ enum Column {
 }
 
 /// 金额：元 → "x.xx 万元"（旧 `fmtWan`）。
+// 批次 J · P0：私有副本上提，转调公共件（实现见 ui.rs / state.rs）。
 fn fmt_wan(yuan: f64) -> String {
-    format!("{:.2} 万元", yuan / 10000.0)
+    crate::ui::fmt_wan(yuan)
 }
 
 /// 一次查询主页概览（`computed` 与刷新按钮共用同一路径）。

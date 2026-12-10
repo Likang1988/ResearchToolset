@@ -484,12 +484,15 @@ pub fn icon_btn(
         .cursor_pointer()
         .border(px(1.0))
         .border_color(border)
-        .bg(move || theme().card)
+        // 批次 I（用户点名统一）：图标按钮与凭证按钮同皮 —— 常态无底色。
+        .bg(move || accent().opacity(0.0))
         .opacity({
             let dis = dis.clone();
             move || if dis() { 0.5_f32 } else { 1.0_f32 }
         })
-        .hover(|s| s.bg(move || hover_bg()))
+        .hover(|s| {
+            s.border_color(accent()).bg(move || accent().opacity(0.08))
+        })
         .active(|s| s.opacity(PRESS_OPACITY))
         .on_press(move || {
             if !dis() {
@@ -905,7 +908,20 @@ pub fn menu_backdrop(on_close: impl Fn() + 'static) -> AnyElement {
 
 /// 菜单外壳：挂在**页面根**的绝对浮层（不进表格滚动区，否则被 `overflow_hidden` 裁掉）。
 /// `x/y` 用事件里的 `page_position`（旧页是 `position:fixed` 的点击坐标）。
-pub fn menu_at(kind: MenuKind, x: f32, y: f32, items: Vec<AnyElement>) -> AnyElement {    view()
+pub fn menu_at(kind: MenuKind, x: f32, y: f32, items: Vec<AnyElement>) -> AnyElement {
+    // 批次 H（用户报：右缘行的凭证菜单、导出下拉都被窗口裁掉）：菜单盒尺寸定位前拿不到，
+    // ⇒ 按 kind 估一个宽/高（宽 = min-w + 富余字形；高 = 行高×条目数 + 衬/边/分隔线富余），
+    // 用视口尺寸把锚点夹回来；宁多算一点让菜单偏左偏上，也不出裁切。
+    let (est_w, item_h) = match kind {
+        MenuKind::Context => (150.0, 30.0),
+        MenuKind::Voucher => (130.0, 32.0),
+        MenuKind::Timeline => (130.0, 30.0),
+    };
+    let win = nsh_core::element::window();
+    let est_h = 12.0 + item_h * items.len() as f32 + 10.0;
+    let x = x.min(win.width.0 - est_w - 8.0).max(8.0);
+    let y = y.min(win.height.0 - est_h - 8.0).max(8.0);
+    view()
         .absolute()
         .left(px(x))
         .top(px(y))
@@ -1912,4 +1928,85 @@ mod file_drop_tests {
         .is_none());
         std::fs::remove_file(&hit).unwrap();
     }
+}
+
+// ─────────────────────────── 批次 J · P0 全站微工具（页内私有副本上提） ───────────────────────────
+
+/// 今天（YYYY-MM-DD）。各页旧私有 `today_str`/`today` 的唯一下落。
+pub fn today_str() -> String {
+    chrono::Local::now().format("%Y-%m-%d").to_string()
+}
+
+/// 导出文件名时间戳（YYYYMMDD_HHMMSS）。各页旧 `stamp`/`export_ts` 的唯一下落。
+pub fn export_stamp() -> String {
+    chrono::Local::now().format("%Y%m%d_%H%M%S").to_string()
+}
+
+/// 日期筛选兜底起点（全表为空时；旧 `EMPTY_RANGE_START` 同值）。
+pub const EMPTY_RANGE_START: &str = "2020-01-01";
+
+/// 警示红文字档（旧 `.hint`/`.form-error` 用色）。⚠️ 与危险按钮 `DANGER_BG`(#d13438) 是两支有意保留的色，勿合并。
+pub const ERROR_FG: u32 = 0xC6_2828;
+
+/// 「附件文件缺失」提示文案模板（noun = 活动/成果/文档/凭证；旧 alert 逐字，含换行）。
+pub fn missing_hint(noun: &str) -> String {
+    format!("该{noun}附件文件已被删除（可能为程序外操作）。\n可通过「替换」重新上传附件，或「删除」清理此附件记录。")
+}
+
+/// 金额千分位 + 两位小数（旧 `fmt` 逐字上提：负号外置、分位四舍五入、无货币符号）。
+pub fn fmt_money(v: f64) -> String {
+    let cents = (v * 100.0).round();
+    let neg = cents < 0.0;
+    let cents = cents.abs() as u64;
+    let int_part = cents / 100;
+    let frac = cents % 100;
+    let digits = int_part.to_string();
+    let mut grouped = String::with_capacity(digits.len() + digits.len() / 3);
+    for (i, ch) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            grouped.push(',');
+        }
+        grouped.push(ch);
+    }
+    if neg {
+        format!("-{grouped}.{frac:02}")
+    } else {
+        format!("{grouped}.{frac:02}")
+    }
+}
+
+/// 平铺两位小数金额（旧 `fmt_plain`；无千分位场景）。
+pub fn fmt_money_plain(v: f64) -> String {
+    format!("{v:.2}")
+}
+
+/// 万元金额（主页概览卡；旧 `fmt_wan`）。
+pub fn fmt_wan(yuan: f64) -> String {
+    format!("{:.2} 万元", yuan / 10000.0)
+}
+
+/// 日期界取 `key` 非空值的最早/最晚；无值给兜底（EMPTY_RANGE_START, 今天）。
+/// （旧 dateBounds 系列的唯一下落；projects 页 data_bounds 语义独一份，不并入。）
+pub fn date_bounds_or_default<T>(rows: &[T], key: impl Fn(&T) -> Option<&str>) -> (String, String) {
+    let (a, b) = date_bounds_opt(rows, key);
+    (a.unwrap_or_else(|| EMPTY_RANGE_START.to_string()), b.unwrap_or_else(today_str))
+}
+
+/// 同上但无值返回 None（旧页 Option 形态签名用）。
+pub fn date_bounds_opt<T>(rows: &[T], key: impl Fn(&T) -> Option<&str>) -> (Option<String>, Option<String>) {
+    let mut min: Option<&str> = None;
+    let mut max: Option<&str> = None;
+    for r in rows {
+        let Some(d) = key(r) else { continue };
+        if d.is_empty() {
+            continue;
+        }
+        if min.is_none_or(|m| d < m) {
+            min = Some(d);
+        }
+        if max.is_none_or(|m| d > m) {
+            max = Some(d);
+        }
+    }
+    (min.map(str::to_string), max.map(str::to_string))
 }
