@@ -1150,6 +1150,8 @@ struct Ctl {
     export_xy: Signal<(f32, f32)>,
     /// 展开凭证菜单的行 id（-1 = 无）
     voucher_menu: Signal<i64>,
+    /// 批次 F：文件正拖在某个凭证＋号上（行 id；-1 = 没有）。
+    voucher_drop: Signal<i64>,
     /// 凭证菜单锚点（旧 `.voucher-menu` 的 left/top，取自 `PressEvent`）。
     voucher_xy: Signal<(f32, f32)>,
     /// 支出表列宽（批次 D：旧 `colWidths` + `.th-resizer`，让位列出厂宽 180 = 「开支内容」）
@@ -1830,6 +1832,7 @@ pub fn Page() -> impl IntoElement {
     let export_xy = signal((0.0_f32, 0.0_f32));
     let voucher_xy = signal((0.0_f32, 0.0_f32));
     let voucher_menu = signal(-1_i64);
+    let voucher_drop = signal(-1_i64);
     let sub_error = signal(String::new());
     let confirming_delete = signal(false);
     let deleting = signal(false);
@@ -1976,6 +1979,7 @@ pub fn Page() -> impl IntoElement {
         export_menu,
         export_xy,
         voucher_menu,
+        voucher_drop,
         voucher_xy,
         xcols,
         tcols,
@@ -3060,7 +3064,7 @@ fn sub_table(ctl: Ctl) -> AnyElement {
 /// 一支支出行（含行内凭证按钮与弹出菜单）。
 fn sub_row(ctl: Ctl, e: ExpenseVm) -> AnyElement {
     let id = e.id;
-    let has_voucher = e.voucher.is_some();
+
     let missing = e.missing;
     // 旧 `<tbody><tr>`：勾选格左贴（td 默认）+ 六枚带 title 的文本格 + 金额 `td.num` +
     // 日期居中 + 凭证格；行 hover = --hover
@@ -3108,7 +3112,7 @@ fn sub_row(ctl: Ctl, e: ExpenseVm) -> AnyElement {
                     .flex_row()
                     .items_center()
                     .justify_center()
-                    .child(voucher_btn(ctl, id, has_voucher, missing))
+                    .child(voucher_btn(ctl, e.clone(), missing))
                     .into_element(),
                 crate::ui::Td::center(),
             )
@@ -3121,7 +3125,17 @@ fn sub_row(ctl: Ctl, e: ExpenseVm) -> AnyElement {
 }
 
 /// 凭证按钮（旧 .voucher-btn：有附件📎 / 无附件＋ / 缺失标红）。
-fn voucher_btn(ctl: Ctl, id: i64, has_voucher: bool, missing: bool) -> AnyElement {
+///
+/// 批次 F 两处按用户要求的改动（旧版**不管有没有附件都是先弹菜单**，空行的菜单里只有
+/// 「上传附件」一项 = 等于多点一下）：① ＋号点击 = 直接开文件选择框；② ＋号可**直接拖文件
+/// 上来**即上传（旧版无拖放），文件悬在上方时描 accent 边 + 6% 蓝底。📎（有附件）仍走旧菜单
+/// （查看/下载/替换/路径/─/删除），缺失行照旧（点开菜单，动作里给提示）。
+/// 落点只在这枚按钮：NSH 的拖放命中以 Modal 为界、按最内层往上找监听 ⇒ 这里在页面树里、
+/// 监听就在命中链上，生效（弹窗内是另一套，见 `ui::dialog_shell_files`）。
+fn voucher_btn(ctl: Ctl, vm: ExpenseVm, missing: bool) -> AnyElement {
+    let id = vm.id;
+    let has_voucher = vm.voucher.is_some();
+    let press_vm = vm.clone();
     let title = if has_voucher {
         if missing {
             "附件文件缺失（点击查看处理）"
@@ -3129,10 +3143,10 @@ fn voucher_btn(ctl: Ctl, id: i64, has_voucher: bool, missing: bool) -> AnyElemen
             "管理附件"
         }
     } else {
-        "添加附件"
+        "添加附件（也可直接把文件拖到这里）"
     };
     let glyph = if has_voucher { "📎" } else { "＋" };
-    view()
+    let btn = view()
         .w(px(24.0))
         .h(px(24.0))
         .flex_shrink_0()
@@ -3140,14 +3154,33 @@ fn voucher_btn(ctl: Ctl, id: i64, has_voucher: bool, missing: bool) -> AnyElemen
         .items_center()
         .justify_center()
         .rounded(px(crate::ui::FIELD_RADIUS))
+        .border(px(1.0))
+        .border_color(move || {
+            if ctl.voucher_drop.get() == id {
+                crate::ui::accent()
+            } else {
+                crate::ui::accent().opacity(0.0)
+            }
+        })
+        .bg(move || {
+            if ctl.voucher_drop.get() == id {
+                crate::ui::accent().opacity(0.06)
+            } else {
+                crate::ui::accent().opacity(0.0)
+            }
+        })
         .tooltip(crate::ui::tip(text(title)))
         .cursor_pointer()
         .hover(|s| s.bg(move || crate::ui::hover_bg()))
         .active(|s| s.opacity(crate::ui::PRESS_OPACITY))
-        .on_press_down(move |e: &PressEvent| {
-            let open = ctl.voucher_menu.get_untracked() == id;
-            ctl.voucher_xy.set((e.page_position.x.0, e.page_position.y.0));
-            ctl.voucher_menu.set(if open { -1 } else { id });
+        .on_press_down(move |ev: &PressEvent| {
+            if has_voucher {
+                let open = ctl.voucher_menu.get_untracked() == id;
+                ctl.voucher_xy.set((ev.page_position.x.0, ev.page_position.y.0));
+                ctl.voucher_menu.set(if open { -1 } else { id });
+            } else {
+                ctl.voucher_action(press_vm.clone(), "upload");
+            }
         })
         .child(
             text(glyph)
@@ -3161,7 +3194,23 @@ fn voucher_btn(ctl: Ctl, id: i64, has_voucher: bool, missing: bool) -> AnyElemen
                         theme().muted_foreground
                     }
                 }),
-        )
+        );
+    if has_voucher {
+        return btn.into_element();
+    }
+    // ＋号 = 文件落点（不收扩展名白名单，与旧版选择器一致）。
+    let drop_vm = vm.clone();
+    btn.on_file_drag_enter(move |_: &FileDragEvent| ctl.voucher_drop.set(id))
+        .on_file_drag_leave(move || ctl.voucher_drop.set(-1))
+        .on_file_drop(move |ev: &FileDropEvent| {
+            ctl.voucher_drop.set(-1);
+            let Some(p) = crate::ui::first_dropped_any(&ev.uris) else {
+                ctl.info("拖入的内容不受支持，请拖一个文件进来");
+                return;
+            };
+            let vm2 = drop_vm.clone();
+            spawn(async move { ctl.voucher_attach(vm2, std::path::Path::new(&p)) });
+        })
         .into_element()
 }
 
@@ -3438,6 +3487,31 @@ impl Ctl {
 
     // ── 凭证（旧 handleVoucherAction 逐动作） ──
 
+    /// 批次 F：把 `source` 落成该支出的凭证附件并回填路径 ——「上传 / 替换 / 拖到＋号」
+    /// 三条入口共用（旧版上传与替换本就同一支 `save_attachment`，拖放只是省掉选择器一步）。
+    fn voucher_attach(self, e: ExpenseVm, source: &std::path::Path) {
+        let ctx = self.voucher_context(e.id, &e);
+        match research_toolset_core::attachments::save_attachment(
+            state::db().root_dir(),
+            AttachmentKind::Expense,
+            source,
+            &ctx,
+            e.voucher.as_ref().map(std::path::Path::new),
+        ) {
+            Ok(new_path) => {
+                let text = new_path.display().to_string();
+                if write_db("更新凭证路径失败", |c| {
+                    expense::update_expense_voucher(c, e.id, Some(text))
+                })
+                .is_ok()
+                {
+                    self.reload_sub();
+                }
+            }
+            Err(err) => self.info(format!("更新凭证失败：{err}")),
+        }
+    }
+
     fn voucher_action(self, e: ExpenseVm, action: &str) {
         let path = e.voucher.clone();
         let missing = e.missing;
@@ -3503,26 +3577,7 @@ impl Ctl {
                     let answer = pick_paths(OpenDialog::files().title("选择凭证文件")).await;
                     let Ok(Some(paths)) = answer else { return };
                     let Some(source) = paths.first() else { return };
-                    let ctx = ctl.voucher_context(e.id, &e);
-                    match research_toolset_core::attachments::save_attachment(
-                        state::db().root_dir(),
-                        AttachmentKind::Expense,
-                        source,
-                        &ctx,
-                        e.voucher.as_ref().map(std::path::Path::new),
-                    ) {
-                        Ok(new_path) => {
-                            let text = new_path.display().to_string();
-                            if write_db("更新凭证路径失败", |c| {
-                                expense::update_expense_voucher(c, e.id, Some(text))
-                            })
-                            .is_ok()
-                            {
-                                ctl.reload_sub();
-                            }
-                        }
-                        Err(err) => ctl.info(format!("更新凭证失败：{err}")),
-                    }
+                    ctl.voucher_attach(e, source.as_path());
                 });
             }
             _ => {

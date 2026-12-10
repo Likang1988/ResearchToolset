@@ -526,3 +526,26 @@ owner 句柄无效时 `Show(Some(HWND(0)))` 直接失败，而失败被 `ERROR_C
 
 - **`rt-run.ps1` 里写了一条中文注释 → `Add-Type` 直接语法炸**（PS 5.1 按 GBK 解 UTF-8 无 BOM，注释里的全角标点变乱码把 C# 解析器打崩）。这条仓里早就写着，本次是**第三次**踩同一坑：`.ps1` 保持纯 ASCII 没有例外，需要 CJK 一律走 UTF-8 文件传参（`-OleFile` 就是这么用的）。
 - Win11 的通用文件对话框是**跨进程宿主**：`EnumWindows` + 本壳 pid 集过滤找不到它（截图里明明在屏幕上）。新加 `-Type`：拿不到句柄就 `SendInput(KEYEVENTF_UNICODE)` 打字 + 回车；本次没落进文件名框（对话框不是前台窗，字被列表的 type-ahead 吃了），要真验这半条得手点一次「使用/打开」。
+
+## 批次 F（凭证＋号收成一击 + 拖放落点 · 2026-12-10）
+
+### 旧真值
+
+`.dsh-tmp\old-src\ExpenseManagementPage.tsx`：L101 `voucherMenuFor` / L822-831 点击**一律** `setVoucherMenuFor(e.id)` 弹菜单（含空行），L872 空行菜单里只有一枚 `<button onClick={() => handleVoucherAction(e, "upload")}>上传附件</button>`，L854 遮罩点击关闭；**没有**任何拖放。→ 本轮两处都是用户点名的授权改动，记进 README 已知差异。
+
+### 改了什么
+
+- `voucher_btn(ctl, vm: ExpenseVm, missing)`（原来收 `id/has_voucher`）：`has_voucher` 为假时 `on_press_down` 直接 `voucher_action(vm, "upload")`；为真时保持旧菜单逻辑。
+- ＋ 号视图加 `.border(1)` + `.border_color/.bg` 双闭包读新信号 `Ctl::voucher_drop: Signal<i64>`（悬停=该 id → accent / `accent@.06`，否则 `accent().opacity(0.0)`＝同类型透明，避开 `Color` 未进 prelude 与 `Rgba`/`Color` 分支类型不符 E0308），再串 `on_file_drag_enter / _leave / on_file_drop`。落点在页面树里、监听就在命中链上 ⇒ 生效（批次 E 的「以 Modal 为界」在这里不构成障碍，因为支出表没有模态层）。
+- `upload | replace` 臂瘦身成 `pick_paths(...)` → `ctl.voucher_attach(e, source.as_path())`；新 `fn voucher_attach(self, e, source: &Path)` = 原臂内代码原样外提（`save_attachment` → `update_expense_voucher` → `reload_sub`，失败 `info`）。拖放臂 `spawn` 后调同一支 ⇒ 三条入口一条落库路径。
+- `ui::first_dropped_any(uris)`：`file_uri_to_path` + `Path::is_file()`，不看扩展名；带第 4 条单测（真文件 / 目录 / 不存在 / 非 file: 四种各钉一次，中文文件名走百分号解码）。
+
+### 验到了什么、没验到什么
+
+- 实拍：点 ＋ → 系统文件对话框直接弹出、菜单不再出现（`.dsh-tmp\g-vf.png`；对话框顶部右侧的搜索框/× 在图上可见）。
+- 实拍：点 📎 → 菜单照旧四项 + 分隔线 + 删除（`.dsh-tmp\v-2-crop.png`，批次 F 未回退）。
+- **没验到**：选中文件之后的落库与该行翻 📎，以及真拖放。原因是本会话驱动不了 Win11 跨进程对话框，三种办法全试过：① 按 pid 枚举窗口 → 找不到（它不归属本进程）→ 改按**标题**枚举才找到（`FindByTitle`）；② `SetWindowTextW(最下最宽的 Edit)` + `PostMessageW(WM_COMMAND, IDOK)` → 找到控件、报成功，但对话框不提交、仍开着；③ `Nudge`（Alt  tap 解前台锁 + `SetForegroundWindow` 成功）+ `Alt+N` 移焦点 + `KEYEVENTF_UNICODE` 打字 + 回车 → 对话框仍开着。判定为环境层问题（焦点或加速键与英文版的差异），不是壳的问题：`voucher_attach` 与被拆前的代码逐行等价，`save_attachment` 是 core 里旧版同一支函数。人手两下即可闭环。
+
+### 工具改动
+
+`rt-run.ps1` 新增：`FindByTitle`（按窗口标题找跨进程对话框，标题走 UTF-8 文件传参 `-TitleFile`，脚本本体保持纯 ASCII）、`TypeText`（`KEYEVENTF_UNICODE` 逐字符，任意语言）、`PressEnter`、`PressAltN`、`Nudge`、`-Type` 开关（对话框拿到句柄后走键盘路线），`INPUT` 结构补 `KEYBDINPUT` 联合成员（偏移 8，`type=1`）。`-OleFile` 继续当「待输入路径」的载体。

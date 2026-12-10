@@ -90,7 +90,7 @@ cargo build --release --manifest-path native/Cargo.toml
 python .dsh-tmp\pack-portable.py
 ```
 
-产物 = `dist/portable/ResearchToolset/`（含 `ResearchToolset.exe` + `database/database.db` + `便携版说明.txt`）与 `dist/ResearchToolset-v<版本>-portable-win-x64.zip`。实测 v0.2.0：exe 45,288,448 B、zip 17,099,725 B（DEFLATE 9）。批次 D（表格统一）后重打包 = exe 45,276,672 B、zip 17,098,082 B（−11.8 KB，下面体积对比表的量级不变）；批次 E（批量导入拖放 + 选定即自动解析）后 = exe 45,314,048 B、zip 17,103,822 B；同批落点改挂弹窗卡片后 = exe 45,316,096 B、zip 17,105,627 B；升 nsh 0.9.0 后 = exe **46,340,608 B**、zip **17,470,070 B**（框架本体涨 1.0 MB / zip 涨 365 KB，对比表里 NSH 侧体积按此重述，与 Tauri 版的量级结论不变）。
+产物 = `dist/portable/ResearchToolset/`（含 `ResearchToolset.exe` + `database/database.db` + `便携版说明.txt`）与 `dist/ResearchToolset-v<版本>-portable-win-x64.zip`。实测 v0.2.0：exe 45,288,448 B、zip 17,099,725 B（DEFLATE 9）。批次 D（表格统一）后重打包 = exe 45,276,672 B、zip 17,098,082 B（−11.8 KB，下面体积对比表的量级不变）；批次 E（批量导入拖放 + 选定即自动解析）后 = exe 45,314,048 B、zip 17,103,822 B；同批落点改挂弹窗卡片后 = exe 45,316,096 B、zip 17,105,627 B；升 nsh 0.9.0 后 = exe **46,340,608 B**、zip **17,470,070 B**（框架本体涨 1.0 MB / zip 涨 365 KB）；批次 F（凭证＋号一击 + 拖放落点）后 = exe **46,362,112 B**、zip **17,472,039 B**。对比表里 NSH 侧体积按此重述，与 Tauri 版的量级结论不变。
 
 - **exe 改名安全**：数据路径按 `current_exe()/database/database.db` 现算（`state.rs`），与文件名无关；`nsh.json` 不进包，程序不读它（构建期已由 `build.rs` 把图标写进 PE 资源）。
 - **不要**带 `database/last_db.txt`、`database/nsh_theme.txt`：那是本机状态，带上会把用户指向别人的库。
@@ -130,6 +130,8 @@ cargo run --example dump_project2_budget   # 导出示例项目预算
 两条瘦身实测为负结果，别再做：`[profile.release] strip="symbols" + lto="thin"` → 45,288,448 → **45,701,120 B（反涨）**；砍 `nsh-platform-windows` 的 `emoji-picker/highlight/math/rich-editor/term/websocket` 六个 feature → 44,800,512 B（只省 0.47 MiB）。
 
 ## 已知差异与 TODO（相对旧 Tauri 版）
+
+- 凭证附件「＋」收成一击（批次 F · 2026-12-10，用户点名）：旧 `ExpenseManagementPage.tsx` 无论有无附件都是**先弹菜单**（空行菜单里只有「上传附件」一项 = 白多点一下）；现在 **＋ 点击 = 直接开系统文件选择框**，并且**＋ 本身就是拖放落点**（旧版无拖放）：文件悬在按钮上时描 accent 边 + 6% 蓝底，松手即 `save_attachment` 落库、该行翻成 📎。📎（有附件）**仍走旧菜单**（查看/下载/替换/路径/─/删除，同序同皮）——菜单在那儿是多功能的，不是多余一层。三条入口（选择框 / 替换 / 拖放）共用新拆的 `Ctl::voucher_attach`（= 原 upload 臂原样搬出，业务逻辑一字未改，仍是 core 的 `attachments::save_attachment`）。拖放不收扩展名白名单（`ui::first_dropped_any`，与旧版选择器 `open()` 无过滤一致，多一个 `is_file()` 护栏 = 拖目录/不存在的路径不会被吞）。偏差：落点只有 24×24 那枚按钮（NSH 命中以 Modal 为界，见批次 E 那节），不做整行/整列热区。**验证**：＋ 点击直接出对话框已实拍（`.dsh-tmp\g-vf.png`，菜单不再出现）；拖放与「选中→落库」这两步仍待人手（本会话三次驱动 Win11 跨进程对话框都失败：`SetWindowText`+`WM_COMMAND/IDOK` 不提交、Alt+N 抢焦点后键入不进文件名框，见 NOTES）。测试 3 → 4 条（`first_dropped_any_ignores_extension_not_existence`）。
 
 - nsh 0.8.0 → **0.9.0 升级（2026-12-10，文件对话框全族失效的结案）**：0.8.0 里 `nsh-platform-windows::file_requests` 把可能无效的 owner 句柄硬塞给 `IFileOpenDialog::Show(Some(hwnd))`，对话框开不出来、失败码又落进「用户取消」分支（`ERROR_CANCELLED → Ok(None)`）⇒ **既不弹框也不报错、日志一片安静**。本壳受影响的是整族文件请求：批量导入「选择」、凭证 上传/替换/查看/下载/路径、导出 Excel 另存为、文档/活动/成果页附件上传。0.9.0 的改法 = `presenting::window_for(surface).map_or(0,…)` + `(!owner.is_invalid()).then_some(owner)`（无可见窗口就传 None），实测点「选择」系统文件框正常弹出（标题「选择支出导入文件」、筛选 `Excel (*.xls…)`、宿主 = 本壳 exe、不再自杀）。升级代价只有 1 处 API 改名（`set_clipboard` → `set_clipboard_text`，清单页右键复制），其余 12 个 feature 与全部用面兼容，告警数不变；`cargo` 依赖树连带 nsh-base/engine/gpu/i18n/js/macros/updater 一起翻到 0.9.0。
 

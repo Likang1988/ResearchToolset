@@ -1805,9 +1805,17 @@ pub fn first_dropped_file(uris: &[String], exts: &[&str]) -> Option<String> {
         })
 }
 
+/// 拖放里挑第一个**确为文件**的路径（不看扩展名）：凭证附件的旧版选择器 `open()` 就没有
+/// 过滤（见 old-src/ExpenseManagementPage.tsx 的 handleVoucherAction），拖放保持一致。
+pub fn first_dropped_any(uris: &[String]) -> Option<String> {
+    uris.iter()
+        .filter_map(|u| file_uri_to_path(u))
+        .find(|p| std::path::Path::new(p).is_file())
+}
+
 #[cfg(test)]
 mod file_drop_tests {
-    use super::{first_dropped_file, file_uri_to_path, BS};
+    use super::{file_uri_to_path, first_dropped_any, first_dropped_file, BS};
 
     /// Windows 真值路径（其它平台用正斜杠；解码器在非 Windows 分支不换算）
     fn want(parts: &[&str]) -> String {
@@ -1872,6 +1880,26 @@ mod file_drop_tests {
             Some(hit.to_str().unwrap().to_string())
         );
         assert_eq!(first_dropped_file(&uris[..3], &["xlsx", "xls", "csv"]), None);
+        std::fs::remove_file(&hit).unwrap();
+    }
+
+    /// 批次 F：凭证＋号的落点**不收扩展名白名单**（旧版选择器就没过滤），但仍要求是个真文件。
+    #[test]
+    fn first_dropped_any_ignores_extension_not_existence() {
+        let dir = std::env::temp_dir().join("rt-drop-any");
+        std::fs::create_dir_all(&dir).unwrap();
+        let hit = dir.join("凭证.pdf");
+        std::fs::write(&hit, b"x").unwrap();
+        assert_eq!(
+            first_dropped_any(&[String::from("http://x/y"), uri_of(&hit)]).as_deref(),
+            Some(hit.to_str().unwrap())
+        );
+        assert!(first_dropped_any(&[
+            uri_of(&dir),                              // 目录 → 不算
+            String::from("file:///Z:/没有.pdf"),        // 不存在 → 不算
+            String::from("http://x/y"),                 // 不是 file: → 不算
+        ])
+        .is_none());
         std::fs::remove_file(&hit).unwrap();
     }
 }
