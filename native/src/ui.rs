@@ -931,6 +931,13 @@ pub fn menu_row(
 ) -> AnyElement {
     let (py, px_) = kind.item_pad();
     let fs = kind.item_fs();
+    // 菜单条目都在「点一下就整层拆掉」的那棵子树里：按下处理器里同步 `spawn` 出来的任务
+    // 随本回合一起作废（owner 被 dispose，实测：菜单弹得出、点任何一项都不执行 —— 用户报的
+    // 「凭证附件菜单不起作用」真因，与 close 在动作前还是在动作后无关）。NSH 给的正经出口是
+    // `element::after_render`：以 **detached owner** 在本次更新的视图全部做出/拆掉之后跑一次，
+    // 不受条目自身生死影响。⇒ 动作统一延到那一刻，7 处页级菜单一处修好，且 close-then-act
+    // 的旧序照抄不变。
+    let run = std::rc::Rc::new(on);
     button()
         .w_full()
         .flex_row()
@@ -955,7 +962,10 @@ pub fn menu_row(
             })
         })
         .active(|s| s.opacity(PRESS_OPACITY))
-        .on_press(move || on())
+        .on_press(move || {
+            let run = run.clone();
+            nsh_core::element::after_render(move || run());
+        })
         .child(text(label).text_size(px(fs)))
         .into_element()
 }

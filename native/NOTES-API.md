@@ -575,3 +575,17 @@ owner 句柄无效时 `Show(Some(HWND(0)))` 直接失败，而失败被 `ERROR_C
 ⇒ 结论到「条目画得出、拿不到点击」为止，再往下要读 `nsh-core` 的 `pick_in` / 命中与 z_index 语义，或干脆换实现：不用全屏背板，改「页根 `.on_press_down` 关菜单 + 卡片自身吃掉点击」（代价 = 点菜单外的控件会顺带触发那个控件，与旧网页背板语义不同，得记偏差）。
 
 **影响面**：`ui::menu_backdrop` + `ui::menu_at` 是共用件，7 处页级菜单同一条命 —— 凭证五动作、导出 Excel / 导出附件、清单页右键、文档/活动/成果行内附件菜单、小工具树右键。批次 C4 收口时我只验了「点外面能关」，没验条目 = 漏验，已在此记账。
+
+### 结案（同日，用户选「先读框架命中源码，正式修共用件」）
+
+按这条路线走的，结论把前面五个假设**全推翻**了：
+
+1. 读 `nsh-platform-windows::input::pick_in` → 子节点是 `kids.iter().rev()` **后子先赢**，故背板（child 0）从来不会赢过菜单（child 1）；`nsh-core::input::hit_area` 的 `children` 判据（非裁切视图要点落在自身框 + hit-slop 或声明的 overflow 内才下探）也确实存在，但不是本例的闸。
+2. 于是插探针（`ui::menu_at` 卡片与 `ui::menu_row` 条目各一个 `eprintln!`）：结果 **只有 `RT-ITEM hit`** —— 按下正中条目，卡片都没轮到。命中、几何、背板全部无罪。
+3. 顺着「按下到了、动作没发生」查到 `spawn`：加页面根 `Signal<Option<Pending>>` 中转，日志打出 `RT-PUMP Voucher(8, "delete")` = 条目→信号→页面根 effect **三段全通**，但 `voucher_action` 里的 `spawn(alert_dialog())` 仍无回音；而 `＋` 直点上传（长存视图的按下处理器里 spawn）是好的 ⇒ 判据收窄成一条：**effect 里 spawn 也不被轮询，只有长存视图的事件处理器里 spawn 才活**。
+4. 找框架的正式出口：`element/ambient.rs` 里 `after_answer`（「under the current owner, once: **not when that owner is disposed first**」= 本例反面）与 `after_render`（「runs `f`, **with no owner**, once the components of the commit being made have rendered … after every view the update made **or took down**」= 正是要的东西）。`after_render` 是 `#[doc(hidden)]` 但 `pub`，`element/mod.rs` 有 `pub use ambient::*` ⇒ 路径 `nsh_core::element::after_render`。
+5. 落点选在共用件：`ui::menu_row` 的 `.on_press` 里把 `on` 交给 `after_render`。一处改，7 处页级菜单同好；各调用点的 close-then-act 旧序不必动（不再是它的事）。
+
+复验（同一套坐标，探针已拆）：`删除` → 「确认删除」弹层出现（没点确认，数据未动）；`替换` → 系统「选择凭证文件」对话框出现。前面留在 README 的 ⚠️ 未结案条目已换成本段结论。
+
+代价与规矩：以后凡是「点完即拆自己所在子树」的浮层（菜单、气泡、内联弹层）**一律不许同步 `spawn`**；要么走 `after_render`，要么把动作交给长存宿主。`menu_row` 已把这件事替所有人做掉了。
