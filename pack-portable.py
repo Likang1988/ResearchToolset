@@ -29,6 +29,18 @@ def version():
     return re.search(r'^version\s*=\s*"([^"]+)"', toml, re.M).group(1)
 
 
+def nsh_version():
+    """原生壳框架版本：取 `native/Cargo.toml` 依赖行 `nsh-core = "0.9.0"`。
+
+    说明文件里这一行手写过期过一次（写着 NSH 0.8.0 而依赖已升 0.9.0），从此现读，不再手写。
+    """
+    toml = io.open(os.path.join(ROOT, "native", "Cargo.toml"), encoding="utf-8").read()
+    m = re.search(r'^nsh-core\s*=\s*"([^"]+)"', toml, re.M)
+    if not m:
+        raise SystemExit('native/Cargo.toml 里找不到 nsh-core 依赖版本，说明文件版本行无处可取')
+    return m.group(1)
+
+
 READM = """科研工具集 v%s · 便携版（原生壳 NSH）
 ════════════════════════════════════════════════════
 
@@ -58,7 +70,7 @@ READM = """科研工具集 v%s · 便携版（原生壳 NSH）
   · 起始页：`RT_START_PAGE=home|projects|fund|…` 可指定启动页（调试用，正式使用不必设）。
 
 五、版本
-  本包 = 科研工具集 v%s（原生壳 NSH 0.8.0）。
+  本包 = 科研工具集 v%s（原生壳 NSH %s）。
   旧 Tauri 版（含 WebView）的便携包在仓库 main 分支 portable/ 目录；两版共用同一种 .db 文件，可直接互用。
 """
 
@@ -75,7 +87,7 @@ def main():
 
     with io.open(os.path.join(STAGE, u"便携版说明.txt"), "wb") as fh:
         fh.write(b"\xef\xbb\xbf")  # BOM：记事本直读
-        fh.write((READM % (ver, ver)).encode("utf-8"))
+        fh.write((READM % (ver, ver, nsh_version())).encode("utf-8"))
 
     zip_path = os.path.join(DIST, "ResearchToolset-v%s-portable-win-x64.zip" % ver)
     if os.path.exists(zip_path):
