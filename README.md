@@ -86,11 +86,11 @@ nsh package native --target windows
 # 1) 发布构建（strip / LTO 实测无收益，见 native/Cargo.toml 上方注释；用出厂默认 profile）
 cargo build --release --manifest-path native/Cargo.toml
 
-# 2) 组目录：exe 改名 + 带一份库 + 说明（脚本在 .dsh-tmp/pack-portable.py，产物进 dist/）
-python .dsh-tmp\pack-portable.py
+# 2) 组目录：exe 改名 + 带一份库 + 说明（脚本在仓库根 pack-portable.py，产物进 dist/）
+python pack-portable.py
 ```
 
-产物 = `dist/portable/ResearchToolset/`（含 `ResearchToolset.exe` + `database/database.db` + `便携版说明.txt`）与 `dist/ResearchToolset-v<版本>-portable-win-x64.zip`。实测 v0.2.0：exe 45,288,448 B、zip 17,099,725 B（DEFLATE 9）。批次 D（表格统一）后重打包 = exe 45,276,672 B、zip 17,098,082 B（−11.8 KB，下面体积对比表的量级不变）；批次 E（批量导入拖放 + 选定即自动解析）后 = exe 45,314,048 B、zip 17,103,822 B；同批落点改挂弹窗卡片后 = exe 45,316,096 B、zip 17,105,627 B；升 nsh 0.9.0 后 = exe **46,340,608 B**、zip **17,470,070 B**（框架本体涨 1.0 MB / zip 涨 365 KB）；批次 F（凭证＋号一击 + 拖放落点）后 = exe **46,362,112 B**、zip **17,472,039 B**；批次 G（图标边框与状态色 + 菜单条目结案）后 = exe **46,382,080 B**、zip **17,475,961 B**。对比表里 NSH 侧体积按此重述，与 Tauri 版的量级结论不变。
+产物 = `dist/portable/ResearchToolset/`（含 `ResearchToolset.exe` + `database/database.db` + `便携版说明.txt`）与 `dist/ResearchToolset-v<版本>-portable-win-x64.zip`。实测 v0.2.0：exe 45,288,448 B、zip 17,099,725 B（DEFLATE 9）。批次 D（表格统一）后重打包 = exe 45,276,672 B、zip 17,098,082 B（−11.8 KB，下面体积对比表的量级不变）；批次 E（批量导入拖放 + 选定即自动解析）后 = exe 45,314,048 B、zip 17,103,822 B；同批落点改挂弹窗卡片后 = exe 45,316,096 B、zip 17,105,627 B；升 nsh 0.9.0 后 = exe **46,340,608 B**、zip **17,470,070 B**（框架本体涨 1.0 MB / zip 涨 365 KB）；批次 F（凭证＋号一击 + 拖放落点）后 = exe **46,362,112 B**、zip **17,472,039 B**；批次 G（图标边框与状态色 + 菜单条目结案）后 = exe **46,382,080 B**、zip **17,475,961 B**；批次 J（J-P0..P4 公共件下沉 + `ui::attach_dispatch` 四页分发归一）后 = exe **46,239,744 B**、zip **17,451,008 B**（−142,336 B / −139 KB，与 P2 拆掉的四页分发骨架量级吻合）。对比表里 NSH 侧体积按此重述，与 Tauri 版的量级结论不变。
 
 - **exe 改名安全**：数据路径按 `current_exe()/database/database.db` 现算（`state.rs`），与文件名无关；`nsh.json` 不进包，程序不读它（构建期已由 `build.rs` 把图标写进 PE 资源）。
 - **不要**带 `database/last_db.txt`、`database/nsh_theme.txt`：那是本机状态，带上会把用户指向别人的库。
