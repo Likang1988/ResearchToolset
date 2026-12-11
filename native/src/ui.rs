@@ -25,15 +25,21 @@ use nsh_core::LineHeight;
 pub const POPUP_CLASS: &str =
     "max-h-80 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-md";
 
-/// select 弹层每一行的 class（`focus:`=悬停/键盘高亮，`selected:`=选中项）。
-pub const ITEM_CLASS: &str = "rounded-md px-2 py-1.5 text-sm focus:bg-accent selected:font-medium";
+/// select 弹层每一行的 class（`focus:`=悬停/键盘高亮）。
+///
+/// 批次 L 撤掉尾部的 `selected:font-medium`：选中项加粗 500 而其余 400，在用户眼里就是「选中态那一行字更粗更大」，
+/// 与本轮「下拉选项字号要与选中状态时字号一致」正面冲突；选中位置仍由 `sel_item` 的行底高亮 + 顺序表达。
+pub const ITEM_CLASS: &str = "rounded-md px-2 py-1.5 text-sm focus:bg-accent";
 
 /// 日期弹层 class。**不套用 POPUP_CLASS**：`max-h-80`(320px) 会把约 340px 的月历截掉一角，
 /// `p-1` 又和日历自带的内衬叠成双份留白。
 pub const DATE_POPUP_CLASS: &str =
     "rounded-lg border border-border bg-popover text-popover-foreground shadow-md";
 
-/// select 条目自绘（全站唯一实现，配 `ITEM_CLASS` 用）：单行 13px 文本、左右 8px、上下 6px。
+/// select 条目自绘（全站唯一实现，配 `ITEM_CLASS` 用）：单行 **`FS_FIELD`(12)** 文本、左右 8px、上下 6px。
+///
+/// 字号批次 L 由 13 降到 12 = 与触发框里当前值的字号对齐（用户点名「下拉选项字号要与选中状态时字号一致」；
+/// 差 1px 就“看着不一样”，同 `FS_BTN` 那条教训）。
 /// 不给 `render_item` 时默认行按 `item_style` 的字号画（比参考页大一号），所以每一处都要给。
 pub fn sel_item(item: &nsh_base::SelectEntry) -> View {
     view()
@@ -41,7 +47,7 @@ pub fn sel_item(item: &nsh_base::SelectEntry) -> View {
         .items_center()
         .px_2()
         .py(px(6.0))
-        .child(text(item.title.clone()).text_size(px(13.0)))
+        .child(text(item.title.clone()).text_size(px(FS_FIELD)))
 }
 
 /// 不透明气泡提示：`tooltip()` 本体就是气泡（无默认皮），这里统一补上
@@ -298,30 +304,34 @@ pub fn page_header(title: &'static str, subtitle: &'static str) -> View {
         )
 }
 
-// ─────────────── 批次 K · 工具条（标题 / 副题）与下拉盒（全站唯一皮） ───────────────
+// ─────────────── 批次 K/L · 工具条（副题）与下拉盒（全站唯一皮） ───────────────
 //
-// 用户 2026-12-11 带四张截图点名「这些页面的副标题+下拉选框的样式不一致，统一起来」。现场清点：
+// 批次 K（用户 2026-12-11 带四张截图点名「这些页面的副标题+下拉选框的样式不一致，统一起来」）。现场清点：
 // 工具条标题有 16 / 18 两档；副题有 12px 正文色（成果）、13.5px 次级色（文档）、13.5px 正文色（进度）
 // 三种；下拉盒更散——`fund` / `outcomes` / `progress` / `activity` / `documents`×2 / `projects` /
 // `settings` 共 7 份私有实现，差别落在 **内衬 px_2|px_3、高 28|30|32、边框 `theme().border`|`theme().input`、
 // 有无 hover、有无 truncate、定宽用 `w` 还是 `min_w`、有没有 `flex_shrink_0`** —— 每处「差一点」，
-// 拼到截图上就是「不一样」。
+// 拼到截图上就是「不一样」。当时取值以**学术活动页**为基准（沿用 2026-12-03 按钮那轮的裁定「各页面都按学术
+// 活动页的来」），并把「页面标题永远最左」定成版式。
 //
-// 取值以**学术活动页**为基准（沿用 2026-12-03 按钮那轮的裁定「各页面都按学术活动页的来」）：
-// * 页面标题 = 旧 `.page-title` 16px / SEMIBOLD / 正文色（文档页原来的 18px 是本壳自创，回 16）；
-// * 副题（下拉左侧的「X：」）= 旧 `.expense-filter` 标签 13px / `ink_secondary()`；文案统一带全角冒号
-//   （原「项目文档 -」「项目成果 -」的破折号是「副题在前、下拉紧跟」那版排版的产物，标题移到最左后改冒号）；
-// * 下拉盒 = `field_box()` + `sel_trigger()`：内衬取多数档 `px_3`、边框取 `theme().border`、
-//   hover 取项目文档页那档（有反馈比没有好，全站一并补上）；
-// * 工具条里的项目下拉 = 统一 `TOOLBAR_SELECT_W` × `FILTER_FIELD_H`（280×28，原 240|280|300 宽与
-//   28|30|32 高混用；长项目名一律 `truncate`，进度页 240 宽本来就在截断，不算新行为）。
+// 批次 L（同日，用户拿进度页那一行点名「都按这个来，不要副标题了，只写“选择项目：”；下拉框加宽一些，下拉选项
+// 字号要与选中状态时字号一致」）——**这一轮把批次 K 的「标题最左」裁定整体推翻**，理由现场可见：壳层顶部已经有
+// 一条页面大标题（`lib.rs` 页头 = 侧栏项名），页内再来一枚 16px 粗体 = 同一句话讲两遍（经费页「项目经费」+
+// 「经费预算」、文档页「项目文档」+「文档管理」+「项目文档 -」三连）。于是：
+// * **工具条不放页面标题**（`page_title()` 公共件撤下，别再加回来）；四页项目下拉的副题一律「选择项目：」；
+//   学术活动 / 预算编制两页的粗体页名同样撤下；小工具页那枚「间接经费计算器 / 树形列表工具」= 子工具真名，
+//   不是与页头重复的页名，保留；
+// * 下拉加宽：`TOOLBAR_SELECT_W` 280 → **360**（12px 字约容 26 个汉字，实测库内两条 20 字长名不再截断）；
+// * 弹层条目字号 = 框内当前值字号：`sel_item` 13 → `FS_FIELD`(12)，并撤 `ITEM_CLASS` 的
+//   `selected:font-medium`（选中项加粗就是「选项比选中态大一号」那个观感的来源）。
 //
-// ⚠️ 顺序一并统一：**页面标题永远在工具条最左**，其后才是副题与下拉（原文档 / 成果页是
-// 「副题 + 下拉 + 标题」，标题被挤到中间）。`progress`（任务进度）页的工具条就是按钮栏，旧页没有页面标题，
-// 保持「副题 + 下拉 + 状态 + 动作」—— 缺标题是旧语义，不是本壳漏项。
+// 下拉盒本体不变（`field_box` + `sel_trigger`：`px_3` + radius 4 + 1px `theme().border` + focus 描 accent
+// + `field_bg()` 底 + hover 换 `hover_bg()` + 当前值 `truncate`），高度仍 `FILTER_FIELD_H`(28)。
+//
+// ⚠️ `progress`（任务进度）页的工具条本来就是「副题 + 下拉」，正好就是这一轮的基准行。
 
-/// 工具条项目下拉的统一宽度（逻辑像素）。
-pub const TOOLBAR_SELECT_W: f32 = 280.0;
+/// 工具条项目下拉的统一宽度（逻辑像素；批次 L 由 280 加宽到 360）。
+pub const TOOLBAR_SELECT_W: f32 = 360.0;
 
 /// 工具条容器（旧 `.expense-toolbar` / `.fund-toolbar` / `.list-toolbar` 全站收成一档）：
 /// 横排、垂直居中、可换行、gap 8、不让位。右侧动作组前插 `view().flex_1()` 当弹簧。
@@ -334,16 +344,9 @@ pub fn toolbar() -> View {
         .flex_shrink_0()
 }
 
-/// 页面标题（工具条最左锚点）：16px / SEMIBOLD / 正文色 / 不让位。
-pub fn page_title(label: impl IntoReactive<SharedString> + 'static) -> impl IntoElement {
-    text(label)
-        .text_size(px(16.0))
-        .font_weight(FontWeight::SEMIBOLD)
-        .flex_shrink_0()
-        .text_color(move || theme().foreground)
-}
-
 /// 工具条副题（下拉左侧的「X：」）：13px / 次级色 / 不让位。
+///
+/// 批次 L 起项目下拉一律写「选择项目：」（页名归壳层页头，不在此重复）。
 pub fn toolbar_label(label: impl IntoReactive<SharedString> + 'static) -> impl IntoElement {
     text(label)
         .text_size(px(13.0))
@@ -2023,15 +2026,14 @@ mod file_drop_tests {
     }
 }
 
-// ─────────────────── 批次 K · 工具条与下拉盒的源码级回归钉 ───────────────────
+// ─────────────────── 批次 K/L · 工具条与下拉盒的源码级回归钉 ───────────────────
 
 #[cfg(test)]
 mod toolbar_skin_tests {
-    //! 「统一起来」这件事最容易反弹：下一个人图省事又抄一份私有皮，肉眼在渲染里才看得出来。
-    //! 这里用源码级断言（不启动窗口）把结构钉住——皮的差别全在 builder 链的常量上，
-    //! 行为测试要真渲染才有意义；而「有人又抄了一份私有实现」本身就写在文件里。
+    //! 「统一起来」这件事最容易反弹：下一个人图省事又抄一份私有皮、或往工具条塞回一枚粗体页名，
+    //! 肉眼只在渲染里看得出来。这里用源码级断言（不启动窗口）把结构钉住——皮的差别全在 builder 链
+    //! 的常量上，行为测试要真渲染才有意义；而「又抄了一份 / 又塞了个标题」本身就写在文件里。
 
-    /// 读 `src/pages/*.rs`（`mod.rs` 除外）。
     fn page_srcs() -> Vec<(String, String)> {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("src")
@@ -2059,6 +2061,16 @@ mod toolbar_skin_tests {
             .1
     }
 
+    /// 本文件（皮层）自己的文本——钉字号同源用。
+    fn skin_src() -> String {
+        std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("src")
+                .join("ui.rs"),
+        )
+        .expect("读 ui.rs")
+    }
+
     /// 触发器箭头的字面量（拆开拼，防本测试文件自指）。
     fn glyph_marker() -> String {
         format!("{}({})", "text", "\"\u{25be}\"")
@@ -2082,39 +2094,59 @@ mod toolbar_skin_tests {
         }
     }
 
-    /// 四条带项目下拉的工具条一律用统一宽常量（240/280/300 三档混用正是本轮要抹掉的东西）。
+    /// 四条带项目下拉的工具条：统一宽常量 + 副题一律「选择项目：」+ 工具条里不许再放页名。
     #[test]
-    fn toolbar_selects_share_one_width() {
+    fn toolbars_share_label_width_and_no_page_title() {
         for name in ["fund", "progress", "documents", "outcomes"] {
             let src = src_of(name);
             assert!(
                 src.contains("TOOLBAR_SELECT_W"),
-                "{name}.rs 的工具条下拉没走 ui::TOOLBAR_SELECT_W"
+                "{name}.rs 的工具条下拉没走 ui::TOOLBAR_SELECT_W（宽度又开始各写各的了）"
+            );
+            assert!(
+                src.contains("ui::toolbar_label(\"选择项目：\")")
+                    || src.contains("ui::toolbar_label(text_value)"),
+                "{name}.rs 的工具条副题不是「选择项目：」或没走 ui::toolbar_label"
+            );
+            assert!(
+                !src.contains("ui::page_title("),
+                "{name}.rs 往工具条塞回了页名——批次 L 已裁定：页名归壳层页头"
             );
         }
+        // 学术活动 / 预算编制两页同样不许有页名粗体（它们的工具条只剩弹簧 + 动作组）
+        for name in ["activity", "budgeting"] {
+            assert!(
+                !src_of(name).contains("ui::page_title("),
+                "{name}.rs 塞回了页名"
+            );
+        }
+        // 公共件本体也不许再存在（撤下的东西不该留在皮层里等人复用；marker 拆开拼 = 防撞本行自指）
+        let gone = ["pub fn page", "_title("].concat();
+        assert!(
+            !skin_src().contains(&gone),
+            "ui.rs 还留着 page_title 公共件——批次 L 撤下的东西不要复活"
+        );
     }
 
-    /// 页面标题与副题一律公共件（progress 页工具条 = 按钮栏，旧页无标题，只钉副题）。
+    /// 弹层条目字号 = 框内当前值字号；且选中态不加粗（加粗=看着更大，正是用户点名要抹掉的差）。
     #[test]
-    fn toolbars_share_title_and_label_parts() {
-        for name in ["fund", "documents", "outcomes", "activity"] {
-            assert!(
-                src_of(name).contains("ui::page_title("),
-                "{name}.rs 的工具条没走 ui::page_title"
-            );
-        }
-        for name in ["documents", "outcomes", "progress"] {
-            assert!(
-                src_of(name).contains("ui::toolbar_label("),
-                "{name}.rs 的工具条副题没走 ui::toolbar_label"
-            );
-        }
-        // 活动页的标签私有件也必须只是转调壳（它是这一档皮的原基准页）
-        let act = src_of("activity");
+    fn popup_items_match_field_font_size() {
+        let skin = skin_src();
+        // sel_item 函数体（到它的收尾 `}` 为止）：只准吃 FS_FIELD，不准再写 13 的字面量
+        let at = skin.find(&["fn sel", "_item("].concat()).expect("皮层里找不到 sel_item");
+        let end = skin[at..].find("\n}").expect("sel_item 收尾") + at + 2;
+        let body = &skin[at..end];
         assert!(
-            act.contains("crate::ui::toolbar_label(text_value)"),
-            "activity.rs 的 sub_label 不再是 ui::toolbar_label 的转调壳"
+            body.contains("px(FS_FIELD)"),
+            "弹层条目字号没吃 FS_FIELD（写回 13 就又是一大一小的现场）"
         );
+        assert!(!body.contains("px(13.0)"), "弹层条目又写回 13px 字面量了");
+        // ITEM_CLASS 声明行（marker 用拼接，既防撞文档里的同名提及，也防撞本行自指）
+        let decl = ["pub const ITEM_CLA", "SS: &str = "].concat();
+        let at = skin.find(&decl).expect("皮层里找不到 ITEM_CLASS 声明");
+        let line = &skin[at..at + skin[at..].find('\n').unwrap()];
+        let bold = ["selected:", "font-medium"].concat();
+        assert!(!line.contains(&bold), "弹层选中行又加粗了——批次 L 撤下的东西不要复活");
     }
 }
 

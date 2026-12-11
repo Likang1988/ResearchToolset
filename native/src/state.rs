@@ -261,6 +261,8 @@ pub fn goto_project(page: PageId, project_id: i64) {
     c.pending_project.set(Some(project_id));
     if matches!(page, PageId::Fund) {
         c.fund_project.set(Some(project_id));
+        // 批次 L：跨页跳进来的选择同样是「上一次选中项」，否则下次启动会回到旧记忆
+        remember_project("project.fund", Some(project_id));
     }
     nav_push(NavFrame::Page(page));
     c.page.set(page);
@@ -274,6 +276,131 @@ pub fn take_pending_project() -> Option<i64> {
         c.pending_project.set(None);
     }
     v
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 界面记忆（`database/ui_state.txt`）
+// ─────────────────────────────────────────────────────────────────────────────
+//
+// 用户 2026-12-11 点名：「默认选中第一项（有全部选项的除外），记住上一次关闭前选中项，下次启动直接进入该项」。
+// 落盘位置与形态沿用本壳既有约定：与 `last_db.txt` / `nsh_theme.txt` 同族 = 躺在**默认库旁边**，
+// `key=value` 行式（不是 SQLite —— 那是用户数据，偏好不该混进去；也不是注册表 —— 便携版不留系统痕迹）。
+// ⚠️ 这文件属本机状态，便携包里**不许带**（见 README「打包便携版」与 `pack-portable.py` 的说明模板）。
+
+/// 记忆文件路径（挂在默认库旁边，与 `last_db.txt` 同一目录同一族）。
+fn ui_state_file(default_path: &Path) -> PathBuf {
+    default_path.with_file_name("ui_state.txt")
+}
+
+/// 解析 `key=value` 行：跳空行与注释（`#`），无 `=` 的行跳过，重复键后者赢。
+pub(crate) fn parse_ui_state(text: &str) -> std::collections::BTreeMap<String, String> {
+    let mut map = std::collections::BTreeMap::new();
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if let Some((k, v)) = line.split_once('=') {
+            map.insert(k.trim().to_string(), v.trim().to_string());
+        }
+    }
+    map
+}
+
+/// 序列化成稳定文本（键有序 ⇒ 同一份状态永远写出同一份字节）。
+pub(crate) fn render_ui_state(map: &std::collections::BTreeMap<String, String>) -> String {
+    let mut out = String::from("# ResearchToolset 界面记忆（本机状态，便携包不要带；删掉即回到默认）\n");
+    for (k, v) in map {
+        out.push_str(k);
+        out.push('=');
+        out.push_str(v);
+        out.push('\n');
+    }
+    out
+}
+
+/// 启动时该选哪一项（纯函数 = 「默认选中第一项（有全部选项的除外）」+「记住上次」的唯一表达）。
+///
+/// * `record` = 记忆文件里该键的原始值：`None` 从没记过、`Some("")` 上次停在「全部 / 未选」；
+/// * `ids` = 本页下拉当前的真实项目 id（按下拉顺序，第一个 = 下拉里的第一项）；
+/// * `can_be_none` = 本页有没有可以停的「全部 / 未选」档（文档/成果有「全部…」，经费有「请选择项目…」，进度没有）；
+/// * `default_first` = 没记忆时是否直接落到下拉第一项（用户口径：有「全部」档的页面除外）。
+pub(crate) fn pick_project(
+    record: Option<&str>,
+    ids: &[i64],
+    can_be_none: bool,
+    default_first: bool,
+) -> Option<i64> {
+    let fallback = if default_first { ids.first().copied() } else { None };
+    match record {
+        // 明确记着「全部 / 未选」：本页有这一档就停在那儿，没有则落回第一项
+        Some("") => {
+            if can_be_none {
+                None
+            } else {
+                ids.first().copied()
+            }
+        }
+        None => fallback,
+        // 记着具体 id：库里还在就用它；被删了 / 换库对不上就落回默认
+        Some(v) => v
+            .parse::<i64>()
+            .ok()
+            .filter(|id| ids.contains(id))
+            .or(fallback),
+    }
+}
+
+static UI_STATE: OnceLock<Mutex<std::collections::BTreeMap<String, String>>> = OnceLock::new();
+
+/// 首次使用即读盘（之后走内存，切页不重复触盘）；锁中毒时照用内里数据。
+fn ui_state_map() -> &'static Mutex<std::collections::BTreeMap<String, String>> {
+    UI_STATE.get_or_init(|| {
+        let text = std::fs::read_to_string(ui_state_file(db().default_path())).unwrap_or_default();
+        Mutex::new(parse_ui_state(&text))
+    })
+}
+
+fn ui_state_lock() -> std::sync::MutexGuard<'static, std::collections::BTreeMap<String, String>> {
+    ui_state_map().lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// 本页启动时该选哪个项目（`key` 形如 `"project.fund"`；参数含义见 [`pick_project`]）。
+pub fn startup_project(
+    key: &str,
+    ids: &[i64],
+    can_be_none: bool,
+    default_first: bool,
+) -> Option<i64> {
+    let record = ui_state_lock().get(key).cloned();
+    pick_project(record.as_deref(), ids, can_be_none, default_first)
+}
+
+/// 记住当前选中项（`None` = 停在「全部 / 未选」，同样要记——否则下次启动弹回第一项）。
+/// 写盘失败静默：这只是偏好，不该为此弹错误横幅。
+pub fn remember_project(key: &str, id: Option<i64>) {
+    let text = {
+        let mut map = ui_state_lock();
+        match map.get(key) {
+            Some(v) if v == &id.map(|i| i.to_string()).unwrap_or_default() => return,
+            _ => {}
+        }
+        map.insert(
+            key.to_string(),
+            id.map(|i| i.to_string()).unwrap_or_default(),
+        );
+        render_ui_state(&map)
+    };
+    let file = ui_state_file(db().default_path());
+    if let Some(dir) = file.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let _ = std::fs::write(&file, text);
+}
+
+/// 项目列表的 id 顺序表（页面把 `Vec<ProjectVm>` 折成 `&[i64]` 喂 [`startup_project`] 用）。
+pub fn project_ids<T>(projects: &[T], id_of: impl Fn(&T) -> i64) -> Vec<i64> {
+    projects.iter().map(id_of).collect()
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -419,4 +546,56 @@ pub fn write_db<T>(
         refresh();
     }
     out
+}
+
+#[cfg(test)]
+mod ui_state_tests {
+    use super::{parse_ui_state, pick_project, render_ui_state};
+
+    fn ids() -> Vec<i64> {
+        vec![11, 3, 42]
+    }
+
+    /// 行式记忆的读回与稳定写出（顺序无关，写出的字节序只由键决定）。
+    #[test]
+    fn ui_state_round_trips_and_is_stable() {
+        let raw = "# 注释行\n\nproject.fund=3\n坏行没有等号\nproject.documents=\nproject.fund=42\n";
+        let map = parse_ui_state(raw);
+        assert_eq!(map.get("project.fund").map(String::as_str), Some("42"), "重复键后者赢");
+        assert_eq!(map.get("project.documents").map(String::as_str), Some(""), "空值 = 明确记着「全部」");
+        assert!(!map.contains_key("坏行没有等号"));
+        let text = render_ui_state(&map);
+        assert_eq!(parse_ui_state(&text), map, "写出去再读回来必须同一份");
+        // 键有序 → 同一状态永远同一份字节（第一行是注释头）
+        let body: Vec<&str> = text.lines().skip(1).collect();
+        assert_eq!(body, vec!["project.documents=", "project.fund=42"]);
+    }
+
+    /// 首次进入（无记忆）：有「全部」档的页面（文档 / 成果）停在全部；没有的（进度）与
+    /// 有「未选」档但按用户口径仍落首项的（经费）→ 下拉第一项。
+    #[test]
+    fn pick_project_defaults_per_page_kind() {
+        // 文档 / 成果页：can_be_none = true，default_first = false
+        assert_eq!(pick_project(None, &ids(), true, false), None);
+        // 经费页：can_be_none = true（有「请选择项目…」档），default_first = true
+        assert_eq!(pick_project(None, &ids(), true, true), Some(11));
+        // 进度页：can_be_none = false，default_first = true
+        assert_eq!(pick_project(None, &ids(), false, true), Some(11));
+        assert_eq!(pick_project(None, &[], true, true), None, "库里没项目 → 无解");
+        assert_eq!(pick_project(None, &[], false, true), None);
+    }
+
+    /// 有记忆就用记忆；记着「全部 / 未选」（空值）同样算记忆；id 对不上（删了 / 换库）落回默认。
+    #[test]
+    fn pick_project_prefers_remembered_id() {
+        assert_eq!(pick_project(Some("42"), &ids(), true, false), Some(42));
+        assert_eq!(pick_project(Some("42"), &ids(), true, true), Some(42));
+        assert_eq!(pick_project(Some("3"), &ids(), false, true), Some(3));
+        assert_eq!(pick_project(Some(""), &ids(), true, false), None, "上次停在「全部」→ 还停全部");
+        assert_eq!(pick_project(Some(""), &ids(), true, true), None, "上次停在「未选」→ 不抢首项");
+        assert_eq!(pick_project(Some(""), &ids(), false, true), Some(11), "本页没有「未选」档 → 第一项");
+        assert_eq!(pick_project(Some("999"), &ids(), true, true), Some(11), "记着的项目已删 → 落回默认");
+        assert_eq!(pick_project(Some("999"), &ids(), true, false), None);
+        assert_eq!(pick_project(Some("脏值"), &ids(), true, false), None, "脏值不炸，按无记忆处理");
+    }
 }

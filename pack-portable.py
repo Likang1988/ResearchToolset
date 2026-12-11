@@ -9,7 +9,9 @@
 工程只出 `.nsh/out/app.json`，不产 exe）。版本取自 `native/Cargo.toml` 的 `version`（与 `nsh.json` 同值）。
 
 约定（见 README「打包便携版」）：exe 改名安全（库路径按 current_exe 现算）；
-**不带** `database/last_db.txt` 与 `database/nsh_theme.txt`（那是本机状态，带上会把使用者指向别人的库）。
+**不带** `database/last_db.txt`、`database/nsh_theme.txt`、`database/ui_state.txt`（那是本机状态，
+带上会把使用者指向别人的库、别人的主题、别人上次停在哪个项目）。本脚本只拷 exe 与 `database.db`，
+天然不带这三样。
 """
 import io
 import os
@@ -53,6 +55,7 @@ READM = """科研工具集 v%s · 便携版（原生壳 NSH）
   database\\database.db       SQLite 数据库（开箱即带数据）
   database\\last_db.txt       只在「设置 → 选择数据库」切换后出现，记录上次打开的库
   database\\nsh_theme.txt    只在「设置 → 外观」改过主题后出现（light / dark）
+  database\\ui_state.txt     只在工具条「选择项目：」换过项目后出现（记的是各页下次启动直接进哪一项）
   便携版说明.txt             本文件
 
 三、数据放在哪、怎么换库

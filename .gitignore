@@ -26,6 +26,11 @@ dist-ssr
 # Session temp (screenshots, probes)
 .dsh-tmp/
 
+# 本机状态（便携包不要带；见 README「打包便携版」与 pack-portable.py 顶部约定）
+database/last_db.txt
+database/nsh_theme.txt
+database/ui_state.txt
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

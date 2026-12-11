@@ -3,12 +3,12 @@
 //! 清单见 `D:\Coding\Rust\ResearchToolset\.dsh-tmp\outcomes-checklist.md`。
 //!
 //! 骨架（自上而下，严格照旧页渲染条件）：
-//! 1. **工具条**（旧 `.expense-toolbar`，批次 K 起全站一套 = `ui::toolbar()`）：`成果管理`
-//!    （`ui::page_title`：16px/600，永远最左）+ `项目成果：`（`ui::toolbar_label`：13px 次级色，
-//!    旧文案「项目成果 -」的破折号随旧排版一起退场）+ 项目下拉（首项「全部成果」，项文「财务编号 名称」，
-//!    `ui::sel_trigger` 皮，280×28 = `ui::TOOLBAR_SELECT_W` × `ui::FILTER_FIELD_H`）
+//! 1. **工具条**（旧 `.expense-toolbar`，批次 L 起全站一套 = `ui::toolbar()`，页名归壳层页头、不再重复）：
+//!    `选择项目：`（`ui::toolbar_label`：13px 次级色）+ 项目下拉（首项「全部成果」，项文「财务编号 名称」，
+//!    `ui::sel_trigger` 皮，360×28 = `ui::TOOLBAR_SELECT_W` × `ui::FILTER_FIELD_H`）
 //!    + 右组三键：添加成果(primary) / 编辑成果(选中恰好一行才启用)
-//!    / 删除成果(danger，有勾选才启用)。
+//!    / 删除成果(danger，有勾选才启用)。启动落点：上次记着哪一项就进哪一项，没记过则停在「全部成果」
+//!    （`state::startup_project` / `remember_project`，键 `project.outcomes`）。
 //! 2. **错误占位卡**：`操作失败：{error}`（#c62828，旧 `.placeholder-card > .hint`）。
 //! 3. **筛选条** `.expense-filter`：关键词 / 类型 / 状态 / 发表·授权日期范围 / 重置筛选
 //!    + 右贴（旧 `.filter-actions{margin-left:auto}`）`导出信息`、`导出附件`。
@@ -637,11 +637,13 @@ impl Ctl {
             .find(|p| p.id == id)
     }
 
-    /// 旧下拉 onChange：切项目 + 清空勾选。
+    /// 旧下拉 onChange：切项目 + 清空勾选（批次 L：顺带记进 `ui_state.txt` 的 `project.outcomes`，
+    /// 「全部成果」也记 = 空值，下次启动才不会被抢回首项）。
     fn select_project(self, id: Option<i64>) {
         self.project.set(id);
         self.picked.set(Vec::new());
         self.menu_for.set(-1);
+        state::remember_project("project.outcomes", id);
     }
 
     /// 旧 `refresh()`：拉成果 + 附件核验 + 日期范围一次性回填；失败进红条。
@@ -663,7 +665,17 @@ impl Ctl {
 
     fn reload_projects(self) {
         match load_projects() {
-            Ok(list) => self.projects.set(list),
+            Ok(list) => {
+                let ids: Vec<i64> = list.iter().map(|p| p.id).collect();
+                self.projects.set(list);
+                // 批次 L：当前停在「全部成果」且记着别的项目 → 直接进那一项（本页有「全部」档，
+                // 所以 default_first = false：没记忆时不抢首项，尊重旧页默认全量列表）。
+                if self.project.get_untracked().is_none() {
+                    if let Some(id) = state::startup_project("project.outcomes", &ids, true, false) {
+                        self.select_project(Some(id));
+                    }
+                }
+            }
             Err(e) => self.error.set(e),
         }
     }
@@ -1068,8 +1080,7 @@ fn toolbar(ctl: Ctl) -> AnyElement {
         None => ALL_OUTCOMES.to_string(),
     };
     crate::ui::toolbar()
-        .child(crate::ui::page_title("成果管理"))
-        .child(crate::ui::toolbar_label("项目成果："))
+        .child(crate::ui::toolbar_label("选择项目："))
         .child(
             select().popup_class(crate::ui::POPUP_CLASS)
                 .item_class(crate::ui::ITEM_CLASS)
@@ -1093,7 +1104,7 @@ fn toolbar(ctl: Ctl) -> AnyElement {
                     ctl.select_project(v.as_deref().and_then(|s| s.parse().ok()));
                 }),
         )
-        // 批次 K：`.page-title` 移到最左、副题与下拉统一皮（旧序「副题 + 下拉 + 标题」把标题挤到中间）
+        // 批次 L：页名归壳层页头，工具条只剩「选择项目：+ 下拉 → 弹簧 → 动作组」
         .child(view().flex_1().min_w(px(0.0)))
         .child(
             view()

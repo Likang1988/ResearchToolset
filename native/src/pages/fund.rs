@@ -3,8 +3,11 @@
 //! BudgetPieChart）逐条复刻。
 //!
 //! 骨架（自上而下，严格照旧页渲染条件）：
-//! 1. **工具栏**（支出子页激活时隐藏）：`经费预算` 标题 + 项目下拉（首项「请选择项目…」，
-//!    项文「财务编号 名称」）+ 右侧三键：添加预算(primary) / 编辑预算 / 删除预算(danger)。
+//! 1. **工具栏**（支出子页激活时隐藏；批次 L 起 = `ui::toolbar()`，页名归壳层页头）：
+//!    `选择项目：` 副题 + 项目下拉（首项「请选择项目…」，项文「财务编号 名称」，360×28）
+//!    + 右侧三键：添加预算(primary) / 编辑预算 / 删除预算(danger)。
+//!    启动落点 = 记忆项（键 `project.fund`）→ 下拉第一项；主动选「请选择项目…」会被记住，
+//!    下次启动不再被抢回首项。
 //! 2. 未选项目 → placeholder 卡「请选择一个项目以查看经费预算」；加载失败 → 红字。
 //! 3. **fund-split**：左 = 折叠树表（总预算行 + 各年度行，**默认折叠**，展开显 10 科目子项）；
 //!    右 = 饼图卡（标题 + 两个 28×28 视图切换图标按钮 + 图例）。
@@ -1097,10 +1100,12 @@ impl Ctl {
         self.project.get_untracked().unwrap_or(-1)
     }
 
-    /// 旧 changeSelectedId：写页内 + App 层持久化（NSH = fund_project 通道）。
+    /// 旧 changeSelectedId：写页内 + App 层持久化（NSH = fund_project 通道）+ 界面记忆文件
+    /// （批次 L：`ui_state.txt` 的 `project.fund`，下次启动直接进这一项）。
     fn select_project(self, id: Option<i64>) {
         self.project.set(id);
         state::ctx().fund_project.set(id);
+        state::remember_project("project.fund", id);
         self.node_id.set(0);
         self.expanded.set(Vec::new());
         self.expense_view.set(None);
@@ -1136,7 +1141,16 @@ impl Ctl {
                 Vec::new()
             }
         };
+        let ids: Vec<i64> = list.iter().map(|p| p.id).collect();
         self.projects.set(list);
+        // 批次 L：没有选中项时（首次进页 / 记忆里的项目已被删）按「记忆 → 下拉第一项」补选。
+        // 走 `select_project` 同一扇门 ⇒ 记账、清子页态都跟着一起发生；用户主动选「请选择项目…」
+        // 之后 `project.fund` 记的是空值 ⇒ `startup_project` 返回 None，不会把这一档抢回去。
+        if self.project.get_untracked().is_none() {
+            if let Some(id) = state::startup_project("project.fund", &ids, true, true) {
+                self.select_project(Some(id));
+            }
+        }
         let id = self.pid();
         if id <= 0 {
             self.tree.set(TreeVm::default());
@@ -2002,7 +2016,7 @@ fn fund_toolbar(ctl: Ctl) -> AnyElement {
                 .flex_row()
                 .items_center()
                 .gap_2()
-                .child(crate::ui::page_title("经费预算"))
+                .child(crate::ui::toolbar_label("选择项目："))
                 .child(
                     select().popup_class(crate::ui::POPUP_CLASS)
                         .item_class(crate::ui::ITEM_CLASS)

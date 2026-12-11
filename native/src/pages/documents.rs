@@ -722,6 +722,8 @@ fn project_select(ctx: Ctx) -> AnyElement {
                     .unwrap_or(0);
                 ctx.project_choice.set(id);
                 ctx.selected.set(Vec::new());
+                // 批次 L：记进 `ui_state.txt` 的 `project.documents`（0 = 「全部文档」也照记）
+                state::remember_project("project.documents", (id != 0).then_some(id));
             })
             .accessibility_label("项目筛选")
             .offset(px(4.0))
@@ -979,11 +981,13 @@ pub fn Page() -> impl IntoElement {
 
     // 项目下拉条目：随数据版本刷新
     let items_sig = ctx.project_items;
+    let choice_sig = ctx.project_choice;
     effect(move || {
         state::touch();
         let ps = state::db()
             .with(|c| project::list_projects(c).map_err(|e| e.to_string()))
             .unwrap_or_default();
+        let ids: Vec<i64> = ps.iter().map(|p| p.id).collect();
         items_sig.set(
             ps.into_iter()
                 .map(|p| {
@@ -995,6 +999,13 @@ pub fn Page() -> impl IntoElement {
                 })
                 .collect(),
         );
+        // 批次 L：当前停在「全部文档」而记忆里是别的项目 → 直接进那一项。本页有「全部」档 ⇒
+        // default_first = false（没记忆就不抢首项）；记忆里那项已被删 ⇒ 落回「全部文档」。
+        if choice_sig.get_untracked() == 0 {
+            if let Some(id) = state::startup_project("project.documents", &ids, true, false) {
+                choice_sig.set(id);
+            }
+        }
     });
 
     let reset_ctx = ctx;
@@ -1002,11 +1013,10 @@ pub fn Page() -> impl IntoElement {
         .flex_1()
         .min_h(px(0.0))
         .gap_2()
-        // 顶部工具行（批次 K：`ui::toolbar()`，标题最左 → 副题 → 项目下拉 → 弹簧 → 增删改）
+        // 顶部工具行（批次 L：`ui::toolbar()` = 副题 → 项目下拉 → 弹簧 → 增删改；页名归壳层页头）
         .child(
             crate::ui::toolbar()
-                .child(crate::ui::page_title("文档管理"))
-                .child(crate::ui::toolbar_label("项目文档："))
+                .child(crate::ui::toolbar_label("选择项目："))
                 .child(project_select(ctx))
                 .child(view().flex_1())
                 .child(ui::btn_str(

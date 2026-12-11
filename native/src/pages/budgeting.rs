@@ -1319,23 +1319,13 @@ fn btn_sep() -> AnyElement {
         .into_element()
 }
 
-/// 工具栏（旧 `.expense-toolbar`：标题 margin-right:auto → 按钮组靠右）。
+/// 工具栏（旧 `.expense-toolbar`：标题 margin-right:auto → 按钮组靠右。批次 L：页名「预算编制」
+/// 与壳层页头重复，撤下；容器改吃 `ui::toolbar()`，右推用弹簧）。
 fn toolbar(ctl: Ctl) -> AnyElement {
     let no_sel = {
         move || ctl.sel.get().is_none()
     };
-    view()
-        .flex_row()
-        .items_center()
-        .flex_wrap()
-        .gap_2()
-        .flex_shrink_0()
-        .child(
-            text("预算编制")
-                .text_size(px(16.0))
-                .font_weight(FontWeight(600))
-                .flex_shrink_0(),
-        )
+    crate::ui::toolbar()
         .child(view().flex_1().min_w(px(0.0)))
         .child(
             view()

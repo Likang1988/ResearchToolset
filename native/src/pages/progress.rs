@@ -3239,14 +3239,18 @@ pub fn Page() -> impl IntoElement {
         let load = load.clone();
         effect(move || {
             let list = projects.get();
+            let ids: Vec<i64> = list.iter().map(|(i, _)| *i).collect();
+            // 批次 L：落点顺序 = 页内已选（且还在库里）→ 记忆项（同样校验还在库里）→ 下拉第一项。
+            // 本页没有「全部 / 未选」档 ⇒ can_be_none = false；每次真正确定选中都记账，下次启动直进这一项。
             let want = pid
                 .get()
-                .filter(|id| list.iter().any(|(i, _)| i == id))
-                .or_else(|| list.first().map(|(i, _)| *i));
+                .filter(|id| ids.contains(id))
+                .or_else(|| state::startup_project("project.progress", &ids, false, true));
             if let Some(id) = want {
                 if pid.get() != Some(id) {
                     pid.set(Some(id));
                 }
+                state::remember_project("project.progress", Some(id));
                 if draft.loaded_project() != Some(id) {
                     load(id);
                 }

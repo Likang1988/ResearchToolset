@@ -1153,11 +1153,10 @@ fn copy_file(source: &Path, dest: &Path) -> Result<(), String> {
 // 渲染
 // ─────────────────────────────────────────────────────────────────────────────
 
-/// 工具条（旧 `.expense-toolbar`；批次 K 起 = `ui::toolbar()` + `ui::page_title` 在最左，
-/// 旧 `margin-right:auto` 的右推改用弹簧 `view().flex_1()` 表达）。
+/// 工具条（旧 `.expense-toolbar`；批次 L 起 = `ui::toolbar()`，页名归壳层页头、这里不再重复一枚粗体，
+/// 旧 `margin-right:auto` 的右推用弹簧 `view().flex_1()` 表达）。
 fn toolbar(ctl: Ctl) -> AnyElement {
     crate::ui::toolbar()
-        .child(crate::ui::page_title("活动管理"))
         .child(view().flex_1().min_w(px(0.0)))
         .child(btn_str("添加活动", Kind::Primary, || false, move || {
             ctl.open_add()
