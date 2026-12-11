@@ -62,12 +62,11 @@ const ALL_STATUS: &str = "全部状态";
 /// 警示红（旧 `.hint style color`、`.form-error`、`voucher-btn.missing`）。
 const RED: u32 = crate::ui::ERROR_FG;
 
-/// 旧 `.page-title`（16px / 600）与 `.expense-filter`（13px）等字号
-/// （按钮字号在 `crate::ui::FS_BTN`，全站唯一皮）。
+/// 本页字号档（旧 `.expense-filter` 标签 13px 等；按钮字号在 `crate::ui::FS_BTN`、
+/// 工具条标题 16px/600 自批次 K 起上提到 `crate::ui::page_title`，本页不再是私有档）。
 const FS_LABEL: f32 = 13.0;
 const FS_CELL: f32 = 13.0;
 const FS_HEAD: f32 = 12.0;
-const FS_TITLE: f32 = 16.0;
 
 /// 表格列宽（`ui::Cols` 初值，可拖宽，不落库）：定宽列抄旧 th `width`，
 /// 三条旧 `minWidth` 伸缩列（主办方 140 / 活动地点 130 / 参与人员 160）按自然最小宽定宽。
@@ -365,42 +364,13 @@ fn f_row(label: &'static str, control: impl IntoElement) -> View {
         .child(control)
 }
 
-/// select 自绘触发器（NSH 默认触发器不显示当前值）。
+/// select 自绘触发器（批次 K：私有副本上提，全站唯一实现在 `ui::sel_trigger`）。
 fn sel_trigger(
     label: impl IntoReactive<SharedString> + Clone + 'static,
     width: Option<f32>,
     height: f32,
 ) -> View {
-    let v = view()
-        .h(px(height))
-        .flex_row()
-        .items_center()
-        .justify_between()
-        .gap_2()
-        .px_2()
-        .rounded(px(crate::ui::FIELD_RADIUS))
-        .border(px(1.0))
-        .border_color(move || theme().border)
-        .focus(|s| s.border_color(crate::ui::accent()))
-        .cursor_pointer()
-        .bg(crate::ui::field_bg());
-    let v = match width {
-        Some(w) => v.w(px(w)).flex_shrink_0(),
-        None => v.flex_1().min_w(px(0.0)),
-    };
-    v.child(
-        text(label)
-            .text_size(px(crate::ui::FS_FIELD))
-            .flex_1()
-            .min_w(px(0.0))
-            .truncate()
-            .text_color(move || theme().foreground),
-    )
-    .child(
-        text("▾")
-            .text_size(px(11.0))
-            .text_color(move || theme().muted_foreground),
-    )
+    crate::ui::sel_trigger(label, width, height)
 }
 
 /// 枚举下拉（值即中文 label）。
@@ -1183,22 +1153,12 @@ fn copy_file(source: &Path, dest: &Path) -> Result<(), String> {
 // 渲染
 // ─────────────────────────────────────────────────────────────────────────────
 
-/// 工具条（旧 `.expense-toolbar`）。
+/// 工具条（旧 `.expense-toolbar`；批次 K 起 = `ui::toolbar()` + `ui::page_title` 在最左，
+/// 旧 `margin-right:auto` 的右推改用弹簧 `view().flex_1()` 表达）。
 fn toolbar(ctl: Ctl) -> AnyElement {
-    view()
-        .flex_row()
-        .items_center()
-        .flex_wrap()
-        .gap_2()
-        .flex_shrink_0()
-        .child(
-            text("活动管理")
-                .text_size(px(FS_TITLE))
-                .font_weight(FontWeight::SEMIBOLD)
-                .flex_1()
-                .min_w(px(0.0))
-                .text_color(move || theme().foreground),
-        )
+    crate::ui::toolbar()
+        .child(crate::ui::page_title("活动管理"))
+        .child(view().flex_1().min_w(px(0.0)))
         .child(btn_str("添加活动", Kind::Primary, || false, move || {
             ctl.open_add()
         }))
@@ -1217,12 +1177,9 @@ fn toolbar(ctl: Ctl) -> AnyElement {
         .into_element()
 }
 
+/// 标签（批次 K：转调 `ui::toolbar_label`；本页原是全站基准，其余三页的副题现与此同源）。
 fn sub_label(text_value: &'static str) -> AnyElement {
-    text(text_value)
-        .text_size(px(FS_LABEL))
-        .flex_shrink_0()
-        .text_color(move || crate::ui::ink_secondary())
-        .into_element()
+    crate::ui::toolbar_label(text_value).into_element()
 }
 
 /// 筛选行（旧 `.expense-filter`）。

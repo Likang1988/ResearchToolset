@@ -803,43 +803,14 @@ fn cell_text(
     )
 }
 
-/// select 自绘触发器（NSH select 默认触发器不显示当前值 → 一律自绘：文本 + ▾）。
+/// select 自绘触发器（批次 K：私有副本上提，全站唯一实现在 `ui::sel_trigger`）。
 /// `width = None` → 撑满父行（flex_1）。
 fn sel_trigger(
     label: impl IntoReactive<SharedString> + Clone + 'static,
     width: Option<f32>,
     height: f32,
 ) -> View {
-    let v = view()
-        .h(px(height))
-        .flex_row()
-        .items_center()
-        .justify_between()
-        .gap_2()
-        .px_3()
-        .rounded(px(crate::ui::FIELD_RADIUS))
-        .border(px(1.0))
-        .border_color(move || theme().border)
-        .focus(|s| s.border_color(crate::ui::accent()))
-        .cursor_pointer()
-        .bg(crate::ui::field_bg());
-    let v = match width {
-        Some(w) => v.w(px(w)),
-        None => v.flex_1().min_w(px(0.0)),
-    };
-    v.child(
-        text(label)
-            .text_size(px(crate::ui::FS_FIELD))
-            .flex_1()
-            .min_w(px(0.0))
-            .truncate()
-            .text_color(move || theme().foreground),
-    )
-    .child(
-        text("▾")
-            .text_size(px(11.0))
-            .text_color(move || theme().muted_foreground),
-    )
+    crate::ui::sel_trigger(label, width, height)
 }
 
 /// 执行率（旧 ProgressBar）：amount<=0 → 「—」；轨道 --track-bg + 填充 pct% + `pct.toFixed(2)%`。
@@ -2024,23 +1995,14 @@ fn fund_toolbar(ctl: Ctl) -> AnyElement {
         );
         list
     };
-    view()
-        .flex_row()
-        .items_center()
+    crate::ui::toolbar()
         .justify_between()
-        .gap_3()
-        .flex_shrink_0()
         .child(
             view()
                 .flex_row()
                 .items_center()
-                .gap_4()
-                .child(
-                    text("经费预算")
-                        .text_size(px(16.0))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(move || theme().foreground),
-                )
+                .gap_2()
+                .child(crate::ui::page_title("经费预算"))
                 .child(
                     select().popup_class(crate::ui::POPUP_CLASS)
                         .item_class(crate::ui::ITEM_CLASS)
@@ -2053,42 +2015,18 @@ fn fund_toolbar(ctl: Ctl) -> AnyElement {
                             )
                         })
                         .placeholder("请选择项目…")
-                        .min_w(px(280.0))
-                        .h(px(32.0))
-                        .trigger(
-                            view()
-                                .min_w(px(280.0))
-                                .h(px(32.0))
-                                .flex_row()
-                                .items_center()
-                                .justify_between()
-                                .gap_2()
-                                .px_3()
-                                .rounded(px(crate::ui::FIELD_RADIUS))
-                                .border(px(1.0))
-                                .border_color(move || theme().border)
-                                .focus(|s| s.border_color(crate::ui::accent()))
-                                .cursor_pointer()
-                                .bg(crate::ui::field_bg())
-                                .child(
-                                    text(move || {
-                                        ctl.cur_project
-                                            .get()
-                                            .map(|p| p.option_label())
-                                            .unwrap_or_else(|| "请选择项目…".to_string())
-                                    })
-                                    .text_size(px(crate::ui::FS_FIELD))
-                                    .flex_1()
-                                    .min_w(px(0.0))
-                                    .truncate()
-                                    .text_color(move || theme().foreground),
-                                )
-                                .child(
-                                    text("▾")
-                                        .text_size(px(11.0))
-                                        .text_color(move || theme().muted_foreground),
-                                ),
-                        )
+                        .w(px(crate::ui::TOOLBAR_SELECT_W))
+                        .h(px(crate::ui::FILTER_FIELD_H))
+                        .trigger(sel_trigger(
+                            move || {
+                                ctl.cur_project
+                                    .get()
+                                    .map(|p| p.option_label())
+                                    .unwrap_or_else(|| "请选择项目…".to_string())
+                            },
+                            Some(crate::ui::TOOLBAR_SELECT_W),
+                            crate::ui::FILTER_FIELD_H,
+                        ))
                         .on_change(move |v: &Option<SharedString>| {
                             ctl.select_project(v.as_deref().and_then(|s| s.parse().ok()));
                         }),

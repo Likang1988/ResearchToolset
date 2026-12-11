@@ -3,9 +3,11 @@
 //! 清单见 `D:\Coding\Rust\ResearchToolset\.dsh-tmp\outcomes-checklist.md`。
 //!
 //! 骨架（自上而下，严格照旧页渲染条件）：
-//! 1. **工具条** `.expense-toolbar`：`项目成果 -`（12px）+ 项目下拉（首项「全部成果」，
-//!    项文「财务编号 名称」，minWidth 240）+ `成果管理`（.page-title：16px/600，
-//!    margin-right:auto）+ 右组三键：添加成果(primary) / 编辑成果(选中恰好一行才启用)
+//! 1. **工具条**（旧 `.expense-toolbar`，批次 K 起全站一套 = `ui::toolbar()`）：`成果管理`
+//!    （`ui::page_title`：16px/600，永远最左）+ `项目成果：`（`ui::toolbar_label`：13px 次级色，
+//!    旧文案「项目成果 -」的破折号随旧排版一起退场）+ 项目下拉（首项「全部成果」，项文「财务编号 名称」，
+//!    `ui::sel_trigger` 皮，280×28 = `ui::TOOLBAR_SELECT_W` × `ui::FILTER_FIELD_H`）
+//!    + 右组三键：添加成果(primary) / 编辑成果(选中恰好一行才启用)
 //!    / 删除成果(danger，有勾选才启用)。
 //! 2. **错误占位卡**：`操作失败：{error}`（#c62828，旧 `.placeholder-card > .hint`）。
 //! 3. **筛选条** `.expense-filter`：关键词 / 类型 / 状态 / 发表·授权日期范围 / 重置筛选
@@ -442,42 +444,13 @@ fn form_error(text_value: impl Fn() -> String + 'static) -> AnyElement {
     crate::ui::form_error(text_value)
 }
 
-/// select 自绘触发器（NSH select 默认触发器不显示当前值）；`width=None` → flex_1。
+/// select 自绘触发器（批次 K：私有副本上提，全站唯一实现在 `ui::sel_trigger`）；`width=None` → flex_1。
 fn sel_trigger(
     label: impl IntoReactive<SharedString> + Clone + 'static,
     width: Option<f32>,
     height: f32,
 ) -> View {
-    let v = view()
-        .h(px(height))
-        .flex_row()
-        .items_center()
-        .justify_between()
-        .gap_2()
-        .px_3()
-        .rounded(px(crate::ui::FIELD_RADIUS))
-        .border(px(1.0))
-        .border_color(move || theme().border)
-        .focus(|s| s.border_color(crate::ui::accent()))
-        .cursor_pointer()
-        .bg(crate::ui::field_bg());
-    let v = match width {
-        Some(w) => v.w(px(w)).flex_shrink_0(),
-        None => v.flex_1().min_w(px(0.0)),
-    };
-    v.child(
-        text(label)
-            .text_size(px(crate::ui::FS_FIELD))
-            .flex_1()
-            .min_w(px(0.0))
-            .truncate()
-            .text_color(move || theme().foreground),
-    )
-    .child(
-        text("▾")
-            .text_size(px(11.0))
-            .text_color(move || theme().muted_foreground),
-    )
+    crate::ui::sel_trigger(label, width, height)
 }
 
 /// 自绘勾选框（旧 `<input type=checkbox>`）。
@@ -1094,18 +1067,9 @@ fn toolbar(ctl: Ctl) -> AnyElement {
         Some(p) => p.option_label(),
         None => ALL_OUTCOMES.to_string(),
     };
-    view()
-        .flex_row()
-        .items_center()
-        .flex_wrap()
-        .gap_2()
-        .flex_shrink_0()
-        .child(
-            text("项目成果 -")
-                .text_size(px(12.0))
-                .flex_shrink_0()
-                .text_color(move || theme().foreground),
-        )
+    crate::ui::toolbar()
+        .child(crate::ui::page_title("成果管理"))
+        .child(crate::ui::toolbar_label("项目成果："))
         .child(
             select().popup_class(crate::ui::POPUP_CLASS)
                 .item_class(crate::ui::ITEM_CLASS)
@@ -1118,20 +1082,18 @@ fn toolbar(ctl: Ctl) -> AnyElement {
                     )
                 })
                 .placeholder(ALL_OUTCOMES)
-                .min_w(px(240.0))
-                .h(px(28.0))
-                .trigger(sel_trigger(label, Some(240.0), 28.0))
+                .w(px(crate::ui::TOOLBAR_SELECT_W))
+                .h(px(crate::ui::FILTER_FIELD_H))
+                .trigger(sel_trigger(
+                    label,
+                    Some(crate::ui::TOOLBAR_SELECT_W),
+                    crate::ui::FILTER_FIELD_H,
+                ))
                 .on_change(move |v: &Option<SharedString>| {
                     ctl.select_project(v.as_deref().and_then(|s| s.parse().ok()));
                 }),
         )
-        // 旧 `.page-title`：16px/600；`.expense-toolbar .page-title{margin-right:auto}`
-        .child(
-            text("成果管理")
-                .text_size(px(16.0))
-                .font_weight(FontWeight::SEMIBOLD)
-                .flex_shrink_0(),
-        )
+        // 批次 K：`.page-title` 移到最左、副题与下拉统一皮（旧序「副题 + 下拉 + 标题」把标题挤到中间）
         .child(view().flex_1().min_w(px(0.0)))
         .child(
             view()

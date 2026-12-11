@@ -672,35 +672,11 @@ fn type_select(ctl: Ctl, projects: Rows) -> impl IntoElement {
         })
         .w(px(150.0))
         .h(px(28.0))
-        .trigger(
-            view()
-                .w(px(150.0))
-                .h(px(28.0))
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .px_2()
-                .gap_2()
-                .rounded(px(crate::ui::FIELD_RADIUS))
-                .border(px(1.0))
-                .border_color(move || theme().input)
-                .focus(|s| s.border_color(crate::ui::accent()))
-                .cursor_pointer()
-                .bg(crate::ui::field_bg())
-                .child(
-                    text(move || sel.get())
-                        .text_size(px(crate::ui::FS_FIELD))
-                        .flex_1()
-                        .min_w(px(0.0))
-                        .truncate()
-                        .text_color(move || theme().foreground),
-                )
-                .child(
-                    text("▾")
-                        .text_size(px(11.0))
-                        .text_color(move || theme().muted_foreground),
-                ),
-        )
+        .trigger(crate::ui::sel_trigger(
+            move || sel.get(),
+            Some(150.0),
+            28.0,
+        ))
         .item_class(crate::ui::ITEM_CLASS)
 }
 

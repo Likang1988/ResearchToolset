@@ -9,7 +9,8 @@
 //! 查看 / 路径 / 下载 / 替换 / 删除（无附件时=上传），附件经
 //! attachments::save_attachment 落规则目录后由 update_document_file_path 写库。
 //!
-//! 共享小 helper 内联在本文件（同构三页各自内联一份，禁建共享文件）。
+//! 皮层一律走 `crate::ui`（批次 J 起公共件下沉、批次 K 起工具条与下拉盒收口）；
+//! 本页曾内联的私有副本（`form_error` / `close_x` / 自绘触发框…）已全部转调或撤下。
 
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -116,38 +117,12 @@ fn enum_select(
         .accessibility_label(a11y)
         .offset(px(4.0))
         .item_class(crate::ui::ITEM_CLASS)
-        .render_item(|item: &SelectEntry| {
-            view()
-                .flex_row()
-                .items_center()
-                .px_2()
-                .py(px(6.0))
-                .child(text(item.title.clone()).text_size(px(crate::ui::FS_FIELD)))
-        })
-        .trigger(
-            view()
-                .w(px(width))
-                .min_w(px(width))
-                .h(px(h))
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .px_2()
-                .rounded(px(crate::ui::FIELD_RADIUS))
-                .border(px(1.0))
-                .border_color(move || theme().input)
-                .focus(|s| s.border_color(crate::ui::accent()))
-                .cursor_pointer()
-                .bg(crate::ui::field_bg())
-                .hover(|s| s.bg(move || crate::ui::hover_bg()))
-                .overflow_hidden()
-                .child(text(move || sig.get()).text_size(px(crate::ui::FS_FIELD)).text_color(move || theme().foreground))
-                .child(
-                    text("▾")
-                        .text_size(px(11.0))
-                        .text_color(move || theme().muted_foreground),
-                ),
-        )
+        .render_item(|i: &SelectEntry| crate::ui::sel_item(i))
+        .trigger(crate::ui::sel_trigger(
+            move || sig.get(),
+            Some(width),
+            h,
+        ))
 }
 
 /// 文档表出厂列宽（批次 D：全站统一 = 旧「支出管理表」形态）：
@@ -751,38 +726,14 @@ fn project_select(ctx: Ctx) -> AnyElement {
             .accessibility_label("项目筛选")
             .offset(px(4.0))
             .item_class(crate::ui::ITEM_CLASS)
-            .render_item(|item: &SelectEntry| {
-                view()
-                    .flex_row()
-                    .items_center()
-                    .px_2()
-                    .py(px(6.0))
-                    .child(text(item.title.clone()).text_size(px(crate::ui::FS_FIELD)))
-            })
-            .trigger(
-                view()
-                    .w(px(300.0))
-                    .min_w(px(300.0))
-                    .h(px(30.0))
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
-                    .px_2()
-                    .rounded(px(crate::ui::FIELD_RADIUS))
-                    .border(px(1.0))
-                    .border_color(move || theme().input)
-                    .focus(|s| s.border_color(crate::ui::accent()))
-                    .cursor_pointer()
-                    .bg(crate::ui::field_bg())
-                    .hover(|s| s.bg(move || crate::ui::hover_bg()))
-                    .overflow_hidden()
-                    .child(text(label).text_size(px(crate::ui::FS_FIELD)).text_color(move || theme().foreground))
-                    .child(
-                        text("▾")
-                            .text_size(px(11.0))
-                            .text_color(move || theme().muted_foreground),
-                    ),
-            )
+            .render_item(|i: &SelectEntry| crate::ui::sel_item(i))
+            .w(px(crate::ui::TOOLBAR_SELECT_W))
+            .h(px(crate::ui::FILTER_FIELD_H))
+            .trigger(crate::ui::sel_trigger(
+                label,
+                Some(crate::ui::TOOLBAR_SELECT_W),
+                crate::ui::FILTER_FIELD_H,
+            ))
             .into_element()
     })
 }
@@ -1051,23 +1002,12 @@ pub fn Page() -> impl IntoElement {
         .flex_1()
         .min_h(px(0.0))
         .gap_2()
-        // 顶部工具行：项目下拉 + 标题 + 增删改导出刷新
+        // 顶部工具行（批次 K：`ui::toolbar()`，标题最左 → 副题 → 项目下拉 → 弹簧 → 增删改）
         .child(
-            view()
-                .flex_row()
-                .items_center()
-                .gap_2()
-                .child(
-                    text("项目文档 -")
-                        .text_size(px(13.5))
-                        .text_color(move || theme().muted_foreground),
-                )
+            crate::ui::toolbar()
+                .child(crate::ui::page_title("文档管理"))
+                .child(crate::ui::toolbar_label("项目文档："))
                 .child(project_select(ctx))
-                .child(
-                    text("文档管理")
-                        .text_size(px(18.0))
-                        .font_weight(FontWeight::SEMIBOLD),
-                )
                 .child(view().flex_1())
                 .child(ui::btn_str(
                     "添加文档",

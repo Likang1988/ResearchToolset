@@ -2174,42 +2174,13 @@ fn select_status(status: Signal<String>) -> AnyElement {
         .into_element()
 }
 
-/// 自选绘制的下拉触发器（NSH select 默认触发器不画文字）。
+/// 自选绘制的下拉触发器（批次 K：私有副本上提，全站唯一实现在 `ui::sel_trigger`）。
 fn sel_trigger(
     label: impl IntoReactive<SharedString> + Clone + 'static,
     width: Option<f32>,
     height: f32,
 ) -> View {
-    let v = view()
-        .h(px(height))
-        .flex_row()
-        .items_center()
-        .justify_between()
-        .gap_2()
-        .px_3()
-        .rounded(px(crate::ui::FIELD_RADIUS))
-        .border(px(1.0))
-        .border_color(move || theme().border)
-        .focus(|s| s.border_color(crate::ui::accent()))
-        .cursor_pointer()
-        .bg(crate::ui::field_bg());
-    let v = match width {
-        Some(w) => v.w(px(w)),
-        None => v.flex_1().min_w(px(0.0)),
-    };
-    v.child(
-        text(label)
-            .text_size(px(crate::ui::FS_FIELD))
-            .flex_1()
-            .min_w(px(0.0))
-            .truncate()
-            .text_color(move || theme().foreground),
-    )
-    .child(
-        text("▾")
-            .text_size(px(11.0))
-            .text_color(move || theme().muted_foreground),
-    )
+    crate::ui::sel_trigger(label, width, height)
 }
 
 // ───────────────────────────── 按钮栏（旧 GANTBUTTONS） ─────────────────────────────
@@ -3484,12 +3455,8 @@ pub fn Page() -> impl IntoElement {
                     view()
                         .flex_row()
                         .items_center()
-                        .gap_1()
-                        .child(
-                            text("选择项目：")
-                                .text_size(px(13.5))
-                                .text_color(move || theme().foreground),
-                        )
+                        .gap_2()
+                        .child(crate::ui::toolbar_label("选择项目："))
                         .child(project_select(projects, pid, load.clone())),
                 )
                 .child(
@@ -3673,9 +3640,13 @@ fn project_select(
         .value(move || {
             SelectValue::Controlled(pid.get().map(|id| SharedString::from(id.to_string())))
         })
-        .trigger(sel_trigger(label, Some(240.0), 28.0))
-        .min_w(px(240.0))
-        .h(px(28.0))
+        .trigger(sel_trigger(
+            label,
+            Some(crate::ui::TOOLBAR_SELECT_W),
+            crate::ui::FILTER_FIELD_H,
+        ))
+        .w(px(crate::ui::TOOLBAR_SELECT_W))
+        .h(px(crate::ui::FILTER_FIELD_H))
         .on_change(move |v: &Option<SharedString>| {
             let Some(v) = v else { return };
             let Ok(id) = v.parse::<i64>() else { return };

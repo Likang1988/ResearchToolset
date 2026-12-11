@@ -126,20 +126,8 @@ pub fn date_field(
             view().child(text(label)).into_element()
         });
     dp.trigger(
-        view()
-            .h(px(height))
-            .flex_row()
-            .items_center()
-            .justify_between()
-            .gap_2()
-            .px_2()
-            .flex_shrink(0.0)
-            .rounded(px(FIELD_RADIUS))
-            .border(px(1.0))
-            .border_color(move || theme().input)
-            .focus(|s| s.border_color(crate::ui::accent()))
-            .cursor_pointer()
-            .bg(crate::ui::field_bg())
+        field_box(height)
+            .flex_shrink_0()
             .when(width >= 0.0, |v| v.w(px(width)))
             .when(width < 0.0, |v| v.w_full().min_w(px(0.0)))
             .child(
@@ -157,6 +145,7 @@ pub fn date_field(
                 .text_size(px(crate::ui::FS_FIELD))
                 .flex_1()
                 .min_w(px(0.0))
+                .truncate()
                 .text_color({
                     let get = get.clone();
                     move || {
@@ -307,6 +296,110 @@ pub fn page_header(title: &'static str, subtitle: &'static str) -> View {
                 .text_size(px(13.0))
                 .text_color(move || theme().muted_foreground),
         )
+}
+
+// ─────────────── 批次 K · 工具条（标题 / 副题）与下拉盒（全站唯一皮） ───────────────
+//
+// 用户 2026-12-11 带四张截图点名「这些页面的副标题+下拉选框的样式不一致，统一起来」。现场清点：
+// 工具条标题有 16 / 18 两档；副题有 12px 正文色（成果）、13.5px 次级色（文档）、13.5px 正文色（进度）
+// 三种；下拉盒更散——`fund` / `outcomes` / `progress` / `activity` / `documents`×2 / `projects` /
+// `settings` 共 7 份私有实现，差别落在 **内衬 px_2|px_3、高 28|30|32、边框 `theme().border`|`theme().input`、
+// 有无 hover、有无 truncate、定宽用 `w` 还是 `min_w`、有没有 `flex_shrink_0`** —— 每处「差一点」，
+// 拼到截图上就是「不一样」。
+//
+// 取值以**学术活动页**为基准（沿用 2026-12-03 按钮那轮的裁定「各页面都按学术活动页的来」）：
+// * 页面标题 = 旧 `.page-title` 16px / SEMIBOLD / 正文色（文档页原来的 18px 是本壳自创，回 16）；
+// * 副题（下拉左侧的「X：」）= 旧 `.expense-filter` 标签 13px / `ink_secondary()`；文案统一带全角冒号
+//   （原「项目文档 -」「项目成果 -」的破折号是「副题在前、下拉紧跟」那版排版的产物，标题移到最左后改冒号）；
+// * 下拉盒 = `field_box()` + `sel_trigger()`：内衬取多数档 `px_3`、边框取 `theme().border`、
+//   hover 取项目文档页那档（有反馈比没有好，全站一并补上）；
+// * 工具条里的项目下拉 = 统一 `TOOLBAR_SELECT_W` × `FILTER_FIELD_H`（280×28，原 240|280|300 宽与
+//   28|30|32 高混用；长项目名一律 `truncate`，进度页 240 宽本来就在截断，不算新行为）。
+//
+// ⚠️ 顺序一并统一：**页面标题永远在工具条最左**，其后才是副题与下拉（原文档 / 成果页是
+// 「副题 + 下拉 + 标题」，标题被挤到中间）。`progress`（任务进度）页的工具条就是按钮栏，旧页没有页面标题，
+// 保持「副题 + 下拉 + 状态 + 动作」—— 缺标题是旧语义，不是本壳漏项。
+
+/// 工具条项目下拉的统一宽度（逻辑像素）。
+pub const TOOLBAR_SELECT_W: f32 = 280.0;
+
+/// 工具条容器（旧 `.expense-toolbar` / `.fund-toolbar` / `.list-toolbar` 全站收成一档）：
+/// 横排、垂直居中、可换行、gap 8、不让位。右侧动作组前插 `view().flex_1()` 当弹簧。
+pub fn toolbar() -> View {
+    view()
+        .flex_row()
+        .items_center()
+        .flex_wrap()
+        .gap_2()
+        .flex_shrink_0()
+}
+
+/// 页面标题（工具条最左锚点）：16px / SEMIBOLD / 正文色 / 不让位。
+pub fn page_title(label: impl IntoReactive<SharedString> + 'static) -> impl IntoElement {
+    text(label)
+        .text_size(px(16.0))
+        .font_weight(FontWeight::SEMIBOLD)
+        .flex_shrink_0()
+        .text_color(move || theme().foreground)
+}
+
+/// 工具条副题（下拉左侧的「X：」）：13px / 次级色 / 不让位。
+pub fn toolbar_label(label: impl IntoReactive<SharedString> + 'static) -> impl IntoElement {
+    text(label)
+        .text_size(px(13.0))
+        .flex_shrink_0()
+        .text_color(move || ink_secondary())
+}
+
+/// **输入类控件盒（全站唯一外壳）**：下拉触发框与日期触发框共用同一副皮。
+///
+/// 定高 `height` + 内衬 `px_3` + 圆角 `FIELD_RADIUS`(4，与按钮同弧) + 1px `theme().border`
+/// + focus 描 accent + `field_bg()` 底 + hover 换 `hover_bg()` + `gap_2`（文本与 ▾ 分居两端）。
+/// 宽度这里不给：定宽还是撑满由调用方二选一。
+pub fn field_box(height: f32) -> View {
+    view()
+        .h(px(height))
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .px_3()
+        .rounded(px(FIELD_RADIUS))
+        .border(px(1.0))
+        .border_color(move || theme().border)
+        .focus(|s| s.border_color(accent()))
+        .cursor_pointer()
+        .bg(field_bg())
+        .hover(|s| s.bg(move || hover_bg()))
+}
+
+/// select 自绘触发器（NSH select 默认触发器不显示当前值 → 全站一律自绘）：`field_box` + 当前值 + ▾。
+///
+/// `width = Some(w)` → 定宽 `w` 且 `flex_shrink_0`；`None` → 撑满父行（`flex_1` + `min_w 0`）。
+/// 当前值一律 `truncate`（中文项目名可 20+ 字，不截断会把整条工具条撑破）。
+pub fn sel_trigger(
+    label: impl IntoReactive<SharedString> + Clone + 'static,
+    width: Option<f32>,
+    height: f32,
+) -> View {
+    let v = field_box(height);
+    let v = match width {
+        Some(w) => v.w(px(w)).flex_shrink_0(),
+        None => v.flex_1().min_w(px(0.0)),
+    };
+    v.child(
+        text(label)
+            .text_size(px(FS_FIELD))
+            .flex_1()
+            .min_w(px(0.0))
+            .truncate()
+            .text_color(move || theme().foreground),
+    )
+    .child(
+        text("▾")
+            .text_size(px(11.0))
+            .text_color(move || theme().muted_foreground),
+    )
 }
 
 // ───────────────────────── 按钮（全站唯一皮 · 基准＝学术活动页） ─────────────────────────
@@ -1927,6 +2020,101 @@ mod file_drop_tests {
         ])
         .is_none());
         std::fs::remove_file(&hit).unwrap();
+    }
+}
+
+// ─────────────────── 批次 K · 工具条与下拉盒的源码级回归钉 ───────────────────
+
+#[cfg(test)]
+mod toolbar_skin_tests {
+    //! 「统一起来」这件事最容易反弹：下一个人图省事又抄一份私有皮，肉眼在渲染里才看得出来。
+    //! 这里用源码级断言（不启动窗口）把结构钉住——皮的差别全在 builder 链的常量上，
+    //! 行为测试要真渲染才有意义；而「有人又抄了一份私有实现」本身就写在文件里。
+
+    /// 读 `src/pages/*.rs`（`mod.rs` 除外）。
+    fn page_srcs() -> Vec<(String, String)> {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("src")
+            .join("pages");
+        let mut out = Vec::new();
+        for e in std::fs::read_dir(&dir).expect("缺 src/pages") {
+            let p = e.expect("读目录项").path();
+            let stem = match p.file_stem().and_then(|s| s.to_str()) {
+                Some(s) if s != "mod" && p.extension().and_then(|x| x.to_str()) == Some("rs") => {
+                    s.to_string()
+                }
+                _ => continue,
+            };
+            out.push((stem, std::fs::read_to_string(&p).expect("读页源码")));
+        }
+        assert!(out.len() >= 8, "只读到 {} 个页文件", out.len());
+        out
+    }
+
+    fn src_of(name: &str) -> String {
+        page_srcs()
+            .into_iter()
+            .find(|(n, _)| n == name)
+            .unwrap_or_else(|| panic!("缺页 {name}"))
+            .1
+    }
+
+    /// 触发器箭头的字面量（拆开拼，防本测试文件自指）。
+    fn glyph_marker() -> String {
+        format!("{}({})", "text", "\"\u{25be}\"")
+    }
+
+    /// 页内不许再长出自绘触发器的皮：`fn sel_trigger` 只许是转调 `ui::sel_trigger` 的空壳。
+    #[test]
+    fn pages_only_delegate_sel_trigger() {
+        let marker = glyph_marker();
+        for (name, src) in page_srcs() {
+            if src.contains("fn sel_trigger(") {
+                assert!(
+                    src.contains("crate::ui::sel_trigger(label, width, height)"),
+                    "{name}.rs 的 sel_trigger 不是转调壳——私有皮又长回来了"
+                );
+            }
+            assert!(
+                !src.contains(&marker),
+                "{name}.rs 里有自绘触发器残留（自己画 ▾ = 又一份私有皮）"
+            );
+        }
+    }
+
+    /// 四条带项目下拉的工具条一律用统一宽常量（240/280/300 三档混用正是本轮要抹掉的东西）。
+    #[test]
+    fn toolbar_selects_share_one_width() {
+        for name in ["fund", "progress", "documents", "outcomes"] {
+            let src = src_of(name);
+            assert!(
+                src.contains("TOOLBAR_SELECT_W"),
+                "{name}.rs 的工具条下拉没走 ui::TOOLBAR_SELECT_W"
+            );
+        }
+    }
+
+    /// 页面标题与副题一律公共件（progress 页工具条 = 按钮栏，旧页无标题，只钉副题）。
+    #[test]
+    fn toolbars_share_title_and_label_parts() {
+        for name in ["fund", "documents", "outcomes", "activity"] {
+            assert!(
+                src_of(name).contains("ui::page_title("),
+                "{name}.rs 的工具条没走 ui::page_title"
+            );
+        }
+        for name in ["documents", "outcomes", "progress"] {
+            assert!(
+                src_of(name).contains("ui::toolbar_label("),
+                "{name}.rs 的工具条副题没走 ui::toolbar_label"
+            );
+        }
+        // 活动页的标签私有件也必须只是转调壳（它是这一档皮的原基准页）
+        let act = src_of("activity");
+        assert!(
+            act.contains("crate::ui::toolbar_label(text_value)"),
+            "activity.rs 的 sub_label 不再是 ui::toolbar_label 的转调壳"
+        );
     }
 }
 
